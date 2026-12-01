@@ -41,8 +41,55 @@ export const KitchenDisplay: React.FC = () => {
         }),
         adminApi.getKitchenStats(),
       ]);
-      setTickets(ordersRes.tickets || []);
-      setStats(statsRes);
+      let resolvedTickets = ordersRes.tickets || [];
+
+      // Resilient fallback: if backend hasn't redeployed comma-separated orderStatus fix yet,
+      // query 'confirmed' and 'preparing' separately when viewing All Active Tickets.
+      if (!statusFilter && resolvedTickets.length === 0) {
+        const [confirmedRes, preparingRes] = await Promise.all([
+          adminApi.getKitchenOrders({
+            orderStatus: 'confirmed',
+            fulfillmentType: fulfillmentFilter || undefined,
+            search: searchInput.trim() || undefined,
+          }),
+          adminApi.getKitchenOrders({
+            orderStatus: 'preparing',
+            fulfillmentType: fulfillmentFilter || undefined,
+            search: searchInput.trim() || undefined,
+          }),
+        ]);
+
+        const merged = [...(confirmedRes.tickets || []), ...(preparingRes.tickets || [])];
+        const uniqueMap = new Map<string, KitchenKDSTicket>();
+        for (const t of merged) {
+          uniqueMap.set(t.id, t);
+        }
+        resolvedTickets = Array.from(uniqueMap.values()).sort(
+          (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        );
+      }
+
+      setTickets(resolvedTickets);
+
+      const computedConfirmed = resolvedTickets.filter((t) => t.orderStatus === 'confirmed').length;
+      const computedPreparing = resolvedTickets.filter((t) => t.orderStatus === 'preparing').length;
+      const computedDelayed = resolvedTickets.filter((t) => t.isDelayed).length;
+
+      setStats(
+        statsRes
+          ? {
+              ...statsRes,
+              confirmedCount: statsRes.confirmedCount || computedConfirmed,
+              preparingCount: statsRes.preparingCount || computedPreparing,
+              delayedTicketsCount:
+                statsRes.delayedTicketsCount ?? statsRes.delayedCount ?? computedDelayed,
+            }
+          : {
+              confirmedCount: computedConfirmed,
+              preparingCount: computedPreparing,
+              delayedTicketsCount: computedDelayed,
+            }
+      );
     } catch (err: any) {
       if (!silent) {
         toast(err?.message || 'Could not load kitchen queue.', 'error', 'KDS Error');
@@ -141,7 +188,7 @@ export const KitchenDisplay: React.FC = () => {
             <div>
               <span className="text-xs text-rose-300">Delayed (&gt;= 25 min SLA)</span>
               <div className="font-serif text-2xl font-bold text-rose-300 mt-1">
-                {stats.delayedCount ?? tickets.filter((t) => t.isDelayed).length}
+                {stats.delayedTicketsCount ?? stats.delayedCount ?? tickets.filter((t) => t.isDelayed).length}
               </div>
             </div>
             <AlertTriangle className="w-6 h-6 text-rose-400" />

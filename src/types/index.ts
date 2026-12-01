@@ -849,6 +849,7 @@ export interface KitchenStats {
   confirmedCount?: number;
   preparingCount?: number;
   delayedCount?: number;
+  delayedTicketsCount?: number;
   totalActiveTickets?: number;
   [key: string]: any;
 }
