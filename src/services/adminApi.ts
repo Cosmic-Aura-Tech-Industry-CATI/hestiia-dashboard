@@ -47,6 +47,28 @@ import {
   DeliveryTrackingStatus,
   DeliveryZone,
   DeliveryAssignment,
+  EventStatus,
+  EventServiceItem,
+  EventMediaItem,
+  AdminEvent,
+  EventInquiryStatus,
+  EventInquiry,
+  LoyaltyProfileResponse,
+  LoyaltyStats,
+  PaymentReconciliationReport,
+  PricingRule,
+  BillQuoteBreakdown,
+  StaffMember,
+  StaffShift,
+  KitchenKDSTicket,
+  KitchenStats,
+  TableStatus,
+  DiningTable,
+  TableStats,
+  TableZoneSummary,
+  TaxRateConfig,
+  TaxCalculationResult,
+  Gstr3bSummary,
 } from '../types';
 import { ApiClient, ApiError, getAuthToken } from './apiClient';
 
@@ -422,6 +444,28 @@ export const adminApi = {
   },
   recordPaymentCollection: async (payload: { paymentId?: string; orderNumber: string; collectedBy?: string }) => {
     return ApiClient.post<{ success: boolean; message: string }>('/admin/payments/record-collection', payload);
+  },
+  verifyManualUpi: async (payload: {
+    paymentId?: string;
+    orderNumber?: string;
+    approved: boolean;
+    reason?: string;
+  }) => {
+    return ApiClient.post<{ success: boolean; payment: Payment; message: string }>(
+      '/admin/payments/verify-upi',
+      payload
+    );
+  },
+  refundPayment: async (paymentId: string, payload: { reason: string; amount?: number }) => {
+    return ApiClient.post<{ success: boolean; payment: Payment; message: string }>(
+      `/admin/payments/${paymentId}/refund`,
+      payload
+    );
+  },
+  getPaymentReconciliation: async () => {
+    return ApiClient.get<{ success: boolean; report: PaymentReconciliationReport }>(
+      '/admin/payments/reconciliation'
+    );
   },
   getInvoices: async (params?: { search?: string; page?: number; limit?: number }) => {
     const query = new URLSearchParams();
@@ -1103,6 +1147,439 @@ export const adminApi = {
     return ApiClient.put<{ success: boolean; zones: DeliveryZone[]; message: string }>(
       '/admin/delivery/zones',
       { zones }
+    );
+  },
+
+  // Events Showcase & Media Management
+  getEvents: async (params?: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+  }) => {
+    const qs = buildQueryString(params);
+    const res = await ApiClient.get<{
+      success: boolean;
+      events: AdminEvent[];
+      total: number;
+      page: number;
+      limit: number;
+    }>(`/admin/events${qs}`);
+    return {
+      ...res,
+      events: (res.events || []).map((e) => ({ ...e, id: e.id || e._id || '' })),
+    };
+  },
+  getEventById: async (id: string) => {
+    const res = await ApiClient.get<{ success: boolean; event: AdminEvent }>(`/admin/events/${id}`);
+    if (res.event) {
+      res.event = {
+        ...res.event,
+        id: res.event.id || res.event._id || id,
+        media: (res.event.media || []).map((m) => ({ ...m, id: m.id || m._id || '' })),
+      };
+    }
+    return res;
+  },
+  createEvent: async (payload: {
+    event_name: string;
+    description: string;
+    event_date: string;
+    attendee_count: number;
+    services_provided?: EventServiceItem[];
+    location?: string;
+    status?: EventStatus;
+    cover_image?: string;
+  }) => {
+    const res = await ApiClient.post<{ success: boolean; event: AdminEvent; message: string }>(
+      '/admin/events',
+      payload
+    );
+    if (res.event) {
+      res.event = { ...res.event, id: res.event.id || res.event._id || '' };
+    }
+    return res;
+  },
+  updateEvent: async (
+    id: string,
+    payload: Partial<{
+      event_name: string;
+      description: string;
+      event_date: string;
+      attendee_count: number;
+      services_provided: EventServiceItem[];
+      location: string;
+    }>
+  ) => {
+    const res = await ApiClient.put<{ success: boolean; event: AdminEvent; message: string }>(
+      `/admin/events/${id}`,
+      payload
+    );
+    if (res.event) {
+      res.event = { ...res.event, id: res.event.id || res.event._id || id };
+    }
+    return res;
+  },
+  updateEventStatus: async (id: string, status: EventStatus) => {
+    const res = await ApiClient.patch<{ success: boolean; event: AdminEvent; message: string }>(
+      `/admin/events/${id}/status`,
+      { status }
+    );
+    if (res.event) {
+      res.event = { ...res.event, id: res.event.id || res.event._id || id };
+    }
+    return res;
+  },
+  deleteEvent: async (id: string) => {
+    return ApiClient.delete<{ success: boolean; deletedId?: string; message: string }>(`/admin/events/${id}`);
+  },
+  getEventPhotos: async (eventId: string) => {
+    const res = await ApiClient.get<{ success: boolean; media: EventMediaItem[] }>(
+      `/admin/events/${eventId}/photos`
+    );
+    return {
+      ...res,
+      media: (res.media || []).map((m) => ({ ...m, id: m.id || m._id || '' })),
+    };
+  },
+  uploadEventPhotos: async (eventId: string, files: File[]) => {
+    const formData = new FormData();
+    files.forEach((file) => formData.append('photos', file));
+    const res = await ApiClient.post<{ success: boolean; media: EventMediaItem[]; message: string }>(
+      `/admin/events/${eventId}/photos`,
+      formData
+    );
+    return {
+      ...res,
+      media: (res.media || []).map((m) => ({ ...m, id: m.id || m._id || '' })),
+    };
+  },
+  deleteEventPhoto: async (eventId: string, mediaId: string) => {
+    return ApiClient.delete<{ success: boolean; deletedId?: string; message: string }>(
+      `/admin/events/${eventId}/photos/${mediaId}`
+    );
+  },
+  setEventCoverPhoto: async (eventId: string, mediaId: string) => {
+    const res = await ApiClient.patch<{ success: boolean; media: EventMediaItem; message: string }>(
+      `/admin/events/${eventId}/photos/${mediaId}/cover`,
+      {}
+    );
+    return res;
+  },
+  reorderEventPhotos: async (eventId: string, orderedMediaIds: string[]) => {
+    const res = await ApiClient.patch<{ success: boolean; media: EventMediaItem[]; message: string }>(
+      `/admin/events/${eventId}/photos/reorder`,
+      { orderedMediaIds }
+    );
+    return {
+      ...res,
+      media: (res.media || []).map((m) => ({ ...m, id: m.id || m._id || '' })),
+    };
+  },
+
+  // Event Booking Inquiries Management
+  getEventInquiries: async (params?: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+  }) => {
+    const qs = buildQueryString(params);
+    const res = await ApiClient.get<{
+      success: boolean;
+      inquiries: EventInquiry[];
+      total: number;
+      page: number;
+      limit: number;
+    }>(`/admin/event-inquiries${qs}`);
+    return {
+      ...res,
+      inquiries: (res.inquiries || []).map((i) => ({ ...i, id: i.id || i._id || '' })),
+    };
+  },
+  getEventInquiryById: async (id: string) => {
+    const res = await ApiClient.get<{ success: boolean; inquiry: EventInquiry }>(
+      `/admin/event-inquiries/${id}`
+    );
+    if (res.inquiry) {
+      res.inquiry = { ...res.inquiry, id: res.inquiry.id || res.inquiry._id || id };
+    }
+    return res;
+  },
+  updateEventInquiryStatus: async (
+    id: string,
+    status: EventInquiryStatus,
+    extra?: { timeSlot?: string }
+  ) => {
+    const res = await ApiClient.patch<{ success: boolean; inquiry: EventInquiry; message: string }>(
+      `/admin/event-inquiries/${id}/status`,
+      { status, ...(extra ? { extra } : {}) }
+    );
+    if (res.inquiry) {
+      res.inquiry = { ...res.inquiry, id: res.inquiry.id || res.inquiry._id || id };
+    }
+    return res;
+  },
+  updateEventInquiryNotes: async (id: string, admin_notes: string) => {
+    const res = await ApiClient.patch<{ success: boolean; inquiry: EventInquiry; message: string }>(
+      `/admin/event-inquiries/${id}/notes`,
+      { admin_notes }
+    );
+    if (res.inquiry) {
+      res.inquiry = { ...res.inquiry, id: res.inquiry.id || res.inquiry._id || id };
+    }
+    return res;
+  },
+
+  // Loyalty & Dining Club CRM
+  getLoyaltyStats: async () => {
+    return ApiClient.get<{ success: boolean; stats: LoyaltyStats }>('/admin/loyalty/stats');
+  },
+  getCustomerLoyaltyProfile: async (idOrPhone: string) => {
+    return ApiClient.get<LoyaltyProfileResponse>(
+      `/admin/loyalty/customer/${encodeURIComponent(idOrPhone.trim())}`
+    );
+  },
+  adjustLoyaltyPoints: async (payload: { phone: string; points: number; reason: string }) => {
+    return ApiClient.post<{
+      success: boolean;
+      phone: string;
+      adjustedPoints: number;
+      newBalance: number;
+      tier: string;
+      reason: string;
+      message?: string;
+    }>('/admin/loyalty/adjust', payload);
+  },
+
+  // Dynamic Pricing & Tax Engine
+  getPricingRules: async () => {
+    const res = await ApiClient.get<{ success: boolean; count: number; rules: PricingRule[] }>(
+      '/admin/pricing/admin/rules'
+    );
+    return {
+      ...res,
+      rules: (res.rules || []).map((r) => ({ ...r, id: r.id || r._id || '' })),
+    };
+  },
+  createPricingRule: async (payload: Partial<PricingRule>) => {
+    const res = await ApiClient.post<{ success: boolean; rule: PricingRule; message?: string }>(
+      '/admin/pricing/rules',
+      payload
+    );
+    if (res.rule) {
+      res.rule = { ...res.rule, id: res.rule.id || res.rule._id || '' };
+    }
+    return res;
+  },
+  updatePricingRule: async (id: string, payload: Partial<PricingRule>) => {
+    const res = await ApiClient.patch<{ success: boolean; rule: PricingRule; message?: string }>(
+      `/admin/pricing/rules/${id}`,
+      payload
+    );
+    if (res.rule) {
+      res.rule = { ...res.rule, id: res.rule.id || res.rule._id || id };
+    }
+    return res;
+  },
+  deletePricingRule: async (id: string) => {
+    return ApiClient.delete<{ success: boolean; message?: string }>(`/admin/pricing/rules/${id}`);
+  },
+  calculatePricingQuote: async (payload: {
+    items: Array<{ name: string; price: number; quantity: number }>;
+    fulfillmentType?: 'delivery' | 'dine-in' | 'pickup';
+    couponCode?: string;
+    pincode?: string;
+    loyaltyPointsToRedeem?: number;
+  }) => {
+    return ApiClient.post<BillQuoteBreakdown & { success?: boolean }>('/pricing/calculate', payload);
+  },
+
+  // Staff Operations, Shifts & Kitchen Display System (KDS)
+  getKitchenOrders: async (params?: {
+    orderStatus?: string;
+    fulfillmentType?: string;
+    search?: string;
+  }) => {
+    const qs = buildQueryString(params);
+    return ApiClient.get<{
+      success: boolean;
+      count: number;
+      delayedCount: number;
+      tickets: KitchenKDSTicket[];
+    }>(`/admin/staff/kitchen/orders${qs}`);
+  },
+  getKitchenStats: async () => {
+    return ApiClient.get<KitchenStats & { success?: boolean }>('/admin/staff/kitchen/stats');
+  },
+  markKitchenOrderPreparing: async (id: string, note?: string) => {
+    return ApiClient.patch<{ success: boolean; order: any; message?: string }>(
+      `/admin/staff/kitchen/orders/${id}/preparing`,
+      note ? { note } : {}
+    );
+  },
+  markKitchenOrderReady: async (id: string, note?: string) => {
+    return ApiClient.patch<{ success: boolean; order: any; message?: string }>(
+      `/admin/staff/kitchen/orders/${id}/ready`,
+      note ? { note } : {}
+    );
+  },
+  getActiveShifts: async (branchId?: string) => {
+    const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    const res = await ApiClient.get<{ success: boolean; count: number; shifts: StaffShift[] }>(
+      `/admin/staff/shifts/active${qs}`
+    );
+    return {
+      ...res,
+      shifts: (res.shifts || []).map((s) => ({ ...s, id: s.id || s._id || '' })),
+    };
+  },
+  getStaffShifts: async (params?: { staffId?: string; status?: string; limit?: number; skip?: number }) => {
+    const qs = buildQueryString(params);
+    const res = await ApiClient.get<{ success: boolean; shifts: StaffShift[]; total: number }>(
+      `/admin/staff/shifts${qs}`
+    );
+    return {
+      ...res,
+      shifts: (res.shifts || []).map((s) => ({ ...s, id: s.id || s._id || '' })),
+    };
+  },
+  clockInStaff: async (payload: {
+    staffId?: string;
+    staffName?: string;
+    role?: string;
+    department?: string;
+    shiftType?: string;
+    clockInNotes?: string;
+  }) => {
+    return ApiClient.post<{ success: boolean; shift: StaffShift; message?: string }>(
+      '/admin/staff/shifts/clock-in',
+      payload
+    );
+  },
+  clockOutStaff: async (
+    shiftId: string,
+    payload?: { breakDurationMinutes?: number; clockOutNotes?: string }
+  ) => {
+    return ApiClient.post<{ success: boolean; shift: StaffShift; message?: string }>(
+      `/admin/staff/shifts/${shiftId}/clock-out`,
+      payload || {}
+    );
+  },
+  getStaffMembers: async (params?: { search?: string; department?: string; status?: string }) => {
+    const qs = buildQueryString(params);
+    const res = await ApiClient.get<{ success: boolean; count: number; members: StaffMember[] }>(
+      `/admin/staff/members${qs}`
+    );
+    return {
+      ...res,
+      members: (res.members || []).map((m) => ({ ...m, id: m.id || m._id || '' })),
+    };
+  },
+  createStaffMember: async (payload: Partial<StaffMember>) => {
+    const res = await ApiClient.post<{ success: boolean; member: StaffMember; message?: string }>(
+      '/admin/staff/members',
+      payload
+    );
+    if (res.member) res.member = { ...res.member, id: res.member.id || res.member._id || '' };
+    return res;
+  },
+  updateStaffMember: async (id: string, payload: Partial<StaffMember>) => {
+    const res = await ApiClient.patch<{ success: boolean; member: StaffMember; message?: string }>(
+      `/admin/staff/members/${id}`,
+      payload
+    );
+    if (res.member) res.member = { ...res.member, id: res.member.id || res.member._id || id };
+    return res;
+  },
+  deleteStaffMember: async (id: string) => {
+    return ApiClient.delete<{ success: boolean; member: StaffMember; message?: string }>(
+      `/admin/staff/members/${id}`
+    );
+  },
+
+  // Dining Floor & Tables Management
+  getTables: async (params?: {
+    zone?: string;
+    status?: string;
+    search?: string;
+    isActive?: boolean;
+  }) => {
+    const qs = buildQueryString(params);
+    const res = await ApiClient.get<{ success: boolean; count: number; tables: DiningTable[] }>(
+      `/admin/tables${qs}`
+    );
+    return {
+      ...res,
+      tables: (res.tables || []).map((t) => ({ ...t, id: t.id || t._id || '' })),
+    };
+  },
+  getTableStats: async () => {
+    return ApiClient.get<TableStats & { success?: boolean }>('/admin/tables/stats');
+  },
+  getTableZones: async () => {
+    return ApiClient.get<{ success: boolean; count: number; zones: TableZoneSummary[] }>(
+      '/admin/tables/zones'
+    );
+  },
+  createTable: async (payload: Partial<DiningTable>) => {
+    const res = await ApiClient.post<{ success: boolean; table: DiningTable; message?: string }>(
+      '/admin/tables',
+      payload
+    );
+    if (res.table) res.table = { ...res.table, id: res.table.id || res.table._id || '' };
+    return res;
+  },
+  updateTable: async (id: string, payload: Partial<DiningTable>) => {
+    const res = await ApiClient.patch<{ success: boolean; table: DiningTable; message?: string }>(
+      `/admin/tables/${id}`,
+      payload
+    );
+    if (res.table) res.table = { ...res.table, id: res.table.id || res.table._id || id };
+    return res;
+  },
+  updateTableStatus: async (id: string, status: TableStatus) => {
+    const res = await ApiClient.patch<{ success: boolean; table: DiningTable; message?: string }>(
+      `/admin/tables/${id}/status`,
+      { status }
+    );
+    if (res.table) res.table = { ...res.table, id: res.table.id || res.table._id || id };
+    return res;
+  },
+  deleteTable: async (id: string) => {
+    return ApiClient.delete<{ success: boolean; table: DiningTable; message?: string }>(
+      `/admin/tables/${id}`
+    );
+  },
+
+  // GST Statutory Tax & GSTR-3B Compliance
+  getTaxConfig: async () => {
+    return ApiClient.get<{ success: boolean; config: TaxRateConfig }>('/admin/tax/config');
+  },
+  updateTaxConfig: async (payload: Partial<TaxRateConfig>) => {
+    return ApiClient.patch<{ success: boolean; config: TaxRateConfig; message?: string }>(
+      '/admin/tax/config',
+      payload
+    );
+  },
+  getGstr3bSummary: async (period = 'current_month') => {
+    return ApiClient.get<Gstr3bSummary & { success?: boolean }>(
+      `/admin/tax/gstr3b?period=${encodeURIComponent(period)}`
+    );
+  },
+  calculateTaxBreakdown: async (payload: {
+    subtotal?: number;
+    packagingFee?: number;
+    discountAmount?: number;
+    isInterstate?: boolean;
+  }) => {
+    return ApiClient.post<TaxCalculationResult & { success?: boolean }>(
+      '/admin/tax/calculate',
+      payload
     );
   },
 };
