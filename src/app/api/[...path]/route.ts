@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
+const defaultBackend =
+  process.env.NODE_ENV === "production"
+    ? "https://api.hestiiarestaurant.com"
+    : "http://localhost:5000";
+
+const backendUrl = (process.env.BACKEND_URL || defaultBackend).replace(/\/$/, "");
+
 async function proxyHandler(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> },
@@ -7,33 +14,57 @@ async function proxyHandler(
   try {
     const params = await context.params;
     const pathArray = params?.path || [];
-    const pathString = pathArray.join("/");
+    const rawPath = pathArray.join("/");
+    const versionedPath =
+      rawPath.startsWith("v1/") || rawPath === "v1" ? rawPath : `v1/${rawPath}`;
     const searchParams = req.nextUrl.search;
-    const backendUrl =
-      process.env.BACKEND_URL || "https://api.hestiiarestaurant.com";
-    const targetUrl = `${backendUrl}/api/${pathString}${searchParams}`;
+    const targetUrl = `${backendUrl}/api/${versionedPath}${searchParams}`;
 
     const headers = new Headers();
-    const contentType = req.headers.get("content-type");
-    const authorization = req.headers.get("authorization");
-    if (contentType) headers.set("content-type", contentType);
-    if (authorization) headers.set("authorization", authorization);
+    const allowedForwardHeaders = [
+      "content-type",
+      "accept",
+      "authorization",
+      "cookie",
+      "x-requested-with",
+    ];
+    for (const key of allowedForwardHeaders) {
+      const val = req.headers.get(key);
+      if (val) headers.set(key, val);
+    }
 
-    let body = undefined;
+    let body: ArrayBuffer | undefined;
     if (req.method !== "GET" && req.method !== "HEAD") {
-      body = req.body;
+      const buf = await req.arrayBuffer();
+      if (buf.byteLength > 0) {
+        body = buf;
+      }
     }
 
     const response = await fetch(targetUrl, {
       method: req.method,
-      headers: headers,
-      body: body,
-      // @ts-ignore
-      duplex: "half",
+      headers,
+      body,
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+      redirect: "manual",
     });
 
     const data = await response.arrayBuffer();
-    const responseHeaders = new Headers(response.headers);
+    const responseHeaders = new Headers();
+    const contentType = response.headers.get("content-type");
+    if (contentType) {
+      responseHeaders.set("content-type", contentType);
+    }
+
+    const setCookies =
+      typeof response.headers.getSetCookie === "function"
+        ? response.headers.getSetCookie()
+        : [];
+    for (const cookie of setCookies) {
+      const cleanedCookie = cookie.replace(/;\s*Domain=[^;]+/gi, "");
+      responseHeaders.append("set-cookie", cleanedCookie);
+    }
 
     return new NextResponse(data, {
       status: response.status,
@@ -42,8 +73,8 @@ async function proxyHandler(
   } catch (error) {
     console.error("API Proxy Error:", error);
     return NextResponse.json(
-      { message: "Internal Server Error in Proxy" },
-      { status: 500 },
+      { success: false, message: "Internal Server Error in Proxy" },
+      { status: 502 },
     );
   }
 }
@@ -54,4 +85,5 @@ export {
   proxyHandler as PUT,
   proxyHandler as PATCH,
   proxyHandler as DELETE,
+  proxyHandler as OPTIONS,
 };

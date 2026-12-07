@@ -5,7 +5,7 @@ export const uploadService = {
     const formData = new FormData();
     formData.append('image', file);
     return ApiClient.post<{ success: boolean; url: string; filename: string; message: string }>(
-      '/admin/upload',
+      '/upload',
       formData
     );
   },

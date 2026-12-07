@@ -23,27 +23,28 @@ export const ordersService = {
     if (params?.endDate) query.set('endDate', params.endDate);
     if (params?.page) query.set('page', String(params.page));
     if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
     return ApiClient.get<{ success: boolean; orders: Order[]; total: number; page: number; totalPages: number }>(
-      `/admin/orders/admin/all?${query.toString()}`
+      `/orders${qs ? `?${qs}` : ''}`
     );
   },
 
   getById: async (id: string) => {
     return ApiClient.get<{ success: boolean; order: Order; payment?: Payment; invoice?: Invoice }>(
-      `/admin/orders/admin/${id}`
+      `/orders/${encodeURIComponent(id)}`
     );
   },
 
   updateStatus: async (id: string, status: string, note?: string) => {
     return ApiClient.patch<{ success: boolean; order: Order; message: string }>(
-      `/admin/orders/admin/${id}/status`,
+      `/orders/${encodeURIComponent(id)}/status`,
       { status, note }
     );
   },
 
   updatePayment: async (id: string, paymentStatus: string, collectedBy?: string) => {
     return ApiClient.patch<{ success: boolean; order: Order; message: string }>(
-      `/admin/orders/admin/${id}/payment`,
+      `/orders/${encodeURIComponent(id)}/payment`,
       { paymentStatus, collectedBy }
     );
   },
