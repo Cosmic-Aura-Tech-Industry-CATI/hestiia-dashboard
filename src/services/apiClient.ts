@@ -113,7 +113,11 @@ export class ApiClient {
             if (!isRefreshing) {
               isRefreshing = true;
               try {
-                const refreshRes = await fetch(`${this.baseURL}/auth/refresh`, {
+                const cachedUser = getCachedAuthUser<{ role?: string }>();
+                const refreshEndpoint = isStaffRole(cachedUser?.role)
+                  ? '/staff/auth/refresh'
+                  : '/admin/auth/refresh';
+                const refreshRes = await fetch(`${this.baseURL}${refreshEndpoint}`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ refreshToken }),

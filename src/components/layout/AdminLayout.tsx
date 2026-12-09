@@ -32,22 +32,29 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     const cachedUser = getCachedAuthUser<AdminUser>();
     if (cachedUser) {
       setUser(cachedUser);
+      setIsLoading(false);
     }
 
-    // Verify session with server first, then fetch role-appropriate settings
-    adminApi
-      .getMe()
-      .then(async (meRes) => {
+    const fetchRoleSettings = (role?: string) =>
+      isStaffRole(role)
+        ? adminApi.getPublicSettings().catch(() => null)
+        : adminApi.getSettings().catch(() => null);
+
+    // Verify session and fetch settings in parallel for fast initial load
+    Promise.all([adminApi.getMe(), fetchRoleSettings(cachedUser?.role)])
+      .then(([meRes, settingsRes]) => {
         if (meRes.success && meRes.user) {
           setUser(meRes.user);
           saveAuthSession({ token, user: meRes.user });
 
-          const settingsRes = isStaffRole(meRes.user.role)
-            ? await adminApi.getPublicSettings().catch(() => null)
-            : await adminApi.getSettings().catch(() => null);
-
           if (settingsRes && settingsRes.success) {
             setSettings(settingsRes.settings);
+          } else if (!cachedUser) {
+            fetchRoleSettings(meRes.user.role).then((roleSettings) => {
+              if (roleSettings && roleSettings.success) {
+                setSettings(roleSettings.settings);
+              }
+            });
           }
         }
       })
