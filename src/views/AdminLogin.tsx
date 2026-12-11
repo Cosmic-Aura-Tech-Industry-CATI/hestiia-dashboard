@@ -341,7 +341,7 @@ export const AdminLogin: React.FC = () => {
             />
           </div>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-wider text-warmwhite drop-shadow-md">
-            HESTIIYA RESTAURANT
+            HESTIIA RESTAURANT
           </h1>
           <p className="text-[11px] text-gold font-semibold uppercase tracking-[0.2em] mt-1 drop-shadow-sm">
             DIMISI Technologies Admin &amp; Staff Portal

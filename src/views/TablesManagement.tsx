@@ -55,7 +55,7 @@ export const TablesManagement: React.FC = () => {
   const [editingTable, setEditingTable] = useState<DiningTable | null>(null);
   const [form, setForm] = useState({
     tableNumber: '',
-    zone: 'AC Main Hall',
+    zone: 'Main Dining',
     capacity: 4,
     shape: 'square' as TableShape,
     status: 'available' as TableStatus,
@@ -118,7 +118,7 @@ export const TablesManagement: React.FC = () => {
     setEditingTable(null);
     setForm({
       tableNumber: '',
-      zone: 'AC Main Hall',
+      zone: 'Main Dining',
       capacity: 4,
       shape: 'square',
       status: 'available',
@@ -378,7 +378,7 @@ export const TablesManagement: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="Zone (e.g. AC Main Hall)"
+                  placeholder="Zone (e.g. Main Dining, Hall)"
                   value={form.zone}
                   onChange={(e) => setForm({ ...form, zone: e.target.value })}
                   className="px-3 py-2 bg-charcoal border border-charcoal-border rounded-xl text-sm text-warmwhite"
