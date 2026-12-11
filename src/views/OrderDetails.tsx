@@ -144,6 +144,137 @@ export const OrderDetails: React.FC = () => {
     window.print();
   };
 
+  const handlePrintReceipt = () => {
+    if (!order) return;
+
+    const esc = (val: unknown) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const storeName = esc(settings?.restaurantName || 'HESTIIA RESTAURANT');
+    const storeAddress = esc(settings?.address || 'PAC Road, Shyam Nagar, Kanpur, UP 208013');
+    const storePhone = esc(settings?.phone || '+91 78808 40622');
+    const gstin = settings?.gstin ? `<div>GSTIN: ${esc(settings.gstin)}</div>` : '';
+    const orderDate = new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+
+    const itemsRows = order.items
+      .map(
+        (item) => `
+        <tr>
+          <td class="item-name">${esc(item.name)}</td>
+          <td class="num">${item.quantity}</td>
+          <td class="num">₹${Number(item.price).toFixed(2)}</td>
+          <td class="num">₹${Number(item.total).toFixed(2)}</td>
+        </tr>`
+      )
+      .join('');
+
+    const receiptHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Receipt - ${esc(order.orderNumber)}</title>
+  <style>
+    @page { size: 80mm auto; margin: 4mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Courier New', Courier, monospace;
+      color: #111;
+      background: #fff;
+      width: 72mm;
+      margin: 0 auto;
+      padding: 8px 4px;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .center { text-align: center; }
+    .bold { font-weight: 700; }
+    .title { font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
+    .sub { font-size: 10px; color: #333; }
+    .divider { border-top: 1px dashed #333; margin: 8px 0; }
+    .meta { font-size: 11px; }
+    .meta div { display: flex; justify-content: space-between; gap: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { text-align: left; border-bottom: 1px dashed #333; padding: 4px 0; }
+    td { padding: 4px 0; vertical-align: top; }
+    .num { text-align: right; white-space: nowrap; }
+    .item-name { padding-right: 6px; word-break: break-word; }
+    .totals { font-size: 11px; }
+    .totals div { display: flex; justify-content: space-between; margin: 2px 0; }
+    .grand { font-size: 14px; font-weight: 700; border-top: 1px dashed #333; border-bottom: 1px dashed #333; padding: 5px 0; margin-top: 4px; }
+    .notes { font-size: 10px; margin-top: 6px; padding: 4px; border: 1px dashed #666; }
+    .footer { margin-top: 10px; font-size: 10px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="center">
+    <div class="title">${storeName}</div>
+    <div class="sub">${storeAddress}</div>
+    <div class="sub">Tel: ${storePhone}</div>
+    ${gstin}
+  </div>
+  <div class="divider"></div>
+  <div class="meta">
+    <div><span>Order #:</span><span class="bold">${esc(order.orderNumber)}</span></div>
+    <div><span>Invoice #:</span><span>${esc(invoice?.invoiceNumber || order.invoiceNumber || `INV-${order.orderNumber}`)}</span></div>
+    <div><span>Date:</span><span>${esc(orderDate)}</span></div>
+    <div><span>Type:</span><span style="text-transform:uppercase">${esc(order.fulfillmentType)}</span></div>
+    <div><span>Customer:</span><span>${esc(order.customerName)}</span></div>
+    <div><span>Phone:</span><span>${esc(order.customerPhone)}</span></div>
+    ${order.deliveryAddress ? `<div><span>Address:</span><span style="text-align:right;max-width:44mm">${esc(order.deliveryAddress)}</span></div>` : ''}
+  </div>
+  <div class="divider"></div>
+  <table>
+    <thead>
+      <tr>
+        <th>Item</th>
+        <th class="num">Qty</th>
+        <th class="num">Rate</th>
+        <th class="num">Amt</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${itemsRows}
+    </tbody>
+  </table>
+  <div class="divider"></div>
+  <div class="totals">
+    <div><span>Subtotal</span><span>₹${Number(order.subtotal).toFixed(2)}</span></div>
+    <div><span>GST (${settings?.taxRatePercent ?? 5}%)</span><span>₹${Number(order.taxAmount).toFixed(2)}</span></div>
+    ${Number(order.deliveryCharge) > 0 ? `<div><span>Delivery Fee</span><span>₹${Number(order.deliveryCharge).toFixed(2)}</span></div>` : ''}
+    ${Number(order.discountAmount) > 0 ? `<div><span>Discount</span><span>-₹${Number(order.discountAmount).toFixed(2)}</span></div>` : ''}
+    <div class="grand"><span>GRAND TOTAL</span><span>₹${Number(order.grandTotal).toFixed(2)}</span></div>
+    <div style="margin-top:4px"><span>Payment:</span><span style="text-transform:uppercase">${esc(order.paymentMethod)} (${esc(order.paymentStatus)})</span></div>
+  </div>
+  ${order.notes ? `<div class="notes"><span class="bold">Note:</span> ${esc(order.notes)}</div>` : ''}
+  <div class="divider"></div>
+  <div class="footer">
+    <div class="bold">Thank you for dining with Hestiia!</div>
+    <div>Pure Vegetarian Culinary Sanctuary</div>
+  </div>
+  <script>
+    window.onload = function () {
+      window.focus();
+      window.print();
+    };
+  </script>
+</body>
+</html>`;
+
+    const printWin = window.open('', '_blank', 'width=420,height=680');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(receiptHtml);
+      printWin.document.close();
+    } else {
+      // Fallback if popup is blocked: open the built-in invoice modal
+      setShowPrintModal(true);
+    }
+  };
+
   if (isLoading) {
     return <LoadingState message="Fetching comprehensive order profile..." />;
   }
@@ -462,6 +593,15 @@ export const OrderDetails: React.FC = () => {
                   <span>Void / Cancel Order</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={handlePrintReceipt}
+                className="w-full py-2.5 px-3 rounded-xl bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center space-x-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Receipt</span>
+              </button>
             </div>
 
             {/* Note input */}
