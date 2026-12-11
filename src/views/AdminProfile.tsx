@@ -61,7 +61,7 @@ export const AdminProfile: React.FC = () => {
       if (meRes.success && meRes.user) {
         setCurrentUser(meRes.user);
 
-        if (meRes.user.role?.toUpperCase() === 'SUPERADMIN') {
+        if (['ADMIN', 'SUPERADMIN'].includes(meRes.user.role?.toUpperCase() || '')) {
           const usersRes = await adminApi.getUsers();
           if (usersRes.success && usersRes.users) {
             setTeamUsers(usersRes.users);

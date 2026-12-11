@@ -83,7 +83,7 @@ export const PricingManagement: React.FC = () => {
       if (raw) {
         const parsed = JSON.parse(raw);
         setIsStaff(isStaffRole(parsed?.role));
-        setIsSuperAdmin(String(parsed?.role || '').toUpperCase() === 'SUPERADMIN');
+        setIsSuperAdmin(['ADMIN', 'SUPERADMIN'].includes(String(parsed?.role || '').toUpperCase()));
       }
     } catch {
       setIsStaff(true);
