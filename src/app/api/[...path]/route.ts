@@ -1,17 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const PROD_BACKEND = "https://api.hestiiarestaurant.com";
-const LOCAL_BACKEND = "http://localhost:5000";
-
-function getBackendCandidates(): string[] {
-  const envUrl = process.env.BACKEND_URL?.trim().replace(/\/$/, "");
-  if (envUrl) return [envUrl];
-
-  if (process.env.NODE_ENV === "production") {
-    return [PROD_BACKEND, LOCAL_BACKEND];
-  }
-  return [LOCAL_BACKEND];
-}
+const DEPLOYED_BACKEND = "https://api.hestiiarestaurant.com";
+const backendUrl = (process.env.BACKEND_URL?.trim() || DEPLOYED_BACKEND).replace(/\/$/, "");
 
 async function proxyHandler(
   req: NextRequest,
@@ -24,6 +14,7 @@ async function proxyHandler(
     const versionedPath =
       rawPath.startsWith("v1/") || rawPath === "v1" ? rawPath : `v1/${rawPath}`;
     const searchParams = req.nextUrl.search;
+    const targetUrl = `${backendUrl}/api/${versionedPath}${searchParams}`;
 
     const headers = new Headers();
     const allowedForwardHeaders = [
@@ -46,41 +37,14 @@ async function proxyHandler(
       }
     }
 
-    const candidates = getBackendCandidates();
-    let response: Response | null = null;
-    let lastError: unknown = null;
-
-    for (let i = 0; i < candidates.length; i++) {
-      const base = candidates[i];
-      const targetUrl = `${base}/api/${versionedPath}${searchParams}`;
-      const isLast = i === candidates.length - 1;
-
-      try {
-        const res = await fetch(targetUrl, {
-          method: req.method,
-          headers,
-          body,
-          cache: "no-store",
-          signal: AbortSignal.timeout(15000),
-          redirect: "manual",
-        });
-
-        // If primary production origin returns 502/503/504 and a local fallback exists, try fallback
-        if (!isLast && (res.status === 502 || res.status === 503 || res.status === 504)) {
-          continue;
-        }
-
-        response = res;
-        break;
-      } catch (err) {
-        lastError = err;
-        if (isLast) throw err;
-      }
-    }
-
-    if (!response) {
-      throw lastError || new Error("No backend response received");
-    }
+    const response = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body,
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+      redirect: "manual",
+    });
 
     const data = await response.arrayBuffer();
     const responseHeaders = new Headers();
@@ -108,7 +72,7 @@ async function proxyHandler(
     return NextResponse.json(
       {
         success: false,
-        message: `Backend proxy error (${detail}). Please ensure hestiia-backend is running.`,
+        message: `Backend proxy error (${detail}). Please check ${backendUrl}.`,
       },
       { status: 502 },
     );

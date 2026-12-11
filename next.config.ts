@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
-const backendUrl = (process.env.BACKEND_URL || "http://localhost:5000").replace(
-  /\/$/,
-  "",
-);
+const backendUrl = (
+  process.env.BACKEND_URL || "https://api.hestiiarestaurant.com"
+).replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,

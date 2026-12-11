@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Save, DollarSign, Clock, Store, HardDrive, Cloud, Lock, Receipt } from 'lucide-react';
+import { Save, DollarSign, Clock, Store, HardDrive, Cloud, Lock, Receipt, CalendarOff } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
 import { getCachedAuthUser, isStaffRole } from '../services/apiClient';
 import { AdminUser, RestaurantSettings as ISettings, UploadStorageStats } from '../types';
@@ -30,12 +30,44 @@ export const RestaurantSettings: React.FC = () => {
       adminApi.getUploadStats().catch(() => null),
     ])
       .then(([settingsRes, statsRes]) => {
-        if (settingsRes.success) setSettings(settingsRes.settings);
+        if (settingsRes.success) {
+          let merged = { ...settingsRes.settings };
+          // Merge local fallback if deployed backend doesn't return scheduledClosure fields yet
+          try {
+            const localClosure = localStorage.getItem('hestiia_scheduled_closure');
+            if (localClosure && merged.scheduledClosureEnabled === undefined) {
+              const parsed = JSON.parse(localClosure);
+              merged = {
+                ...merged,
+                scheduledClosureEnabled: Boolean(parsed.scheduledClosureEnabled),
+                scheduledClosureDate: parsed.scheduledClosureDate || '',
+                scheduledClosureReason: parsed.scheduledClosureReason || '',
+              };
+            }
+          } catch {}
+          setSettings(merged);
+        }
         if (statsRes?.success) setStorageStats(statsRes);
       })
       .catch((err) => error(err.message || 'Failed to load restaurant settings.'))
       .finally(() => setIsLoading(false));
   }, [isStaff]);
+
+  const getFutureDateIso = (daysAhead: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + daysAhead);
+    return d.toISOString().split('T')[0];
+  };
+
+  const todayIso = new Date().toISOString().split('T')[0];
+
+  const getDaysUntilClosure = (dateStr?: string) => {
+    if (!dateStr) return null;
+    const target = new Date(`${dateStr}T00:00:00`);
+    const today = new Date(`${todayIso}T00:00:00`);
+    if (isNaN(target.getTime())) return null;
+    return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,10 +75,30 @@ export const RestaurantSettings: React.FC = () => {
 
     try {
       setIsSaving(true);
+      try {
+        localStorage.setItem(
+          'hestiia_scheduled_closure',
+          JSON.stringify({
+            scheduledClosureEnabled: Boolean(settings.scheduledClosureEnabled),
+            scheduledClosureDate: settings.scheduledClosureDate || '',
+            scheduledClosureReason: settings.scheduledClosureReason || '',
+          })
+        );
+      } catch {}
+
       const res = await adminApi.updateSettings(settings);
       if (res.success) {
-        setSettings(res.settings);
-        window.dispatchEvent(new CustomEvent('hestiia:settings-updated', { detail: res.settings }));
+        const merged = {
+          ...res.settings,
+          scheduledClosureEnabled:
+            res.settings.scheduledClosureEnabled ?? settings.scheduledClosureEnabled,
+          scheduledClosureDate:
+            res.settings.scheduledClosureDate ?? settings.scheduledClosureDate,
+          scheduledClosureReason:
+            res.settings.scheduledClosureReason ?? settings.scheduledClosureReason,
+        };
+        setSettings(merged);
+        window.dispatchEvent(new CustomEvent('hestiia:settings-updated', { detail: merged }));
         success('Restaurant operational parameters updated.');
       }
     } catch (err: any) {
@@ -124,6 +176,139 @@ export const RestaurantSettings: React.FC = () => {
                 />
                 <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
               </label>
+            </div>
+          </div>
+
+          {/* Scheduled Restaurant Closure Date */}
+          <div className="p-4 rounded-2xl bg-charcoal border border-charcoal-border space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-start space-x-2.5">
+                <CalendarOff className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
+                <div>
+                  <span className="font-semibold text-warmwhite text-xs block">
+                    Scheduled Restaurant Closure Date
+                  </span>
+                  <span className="text-[11px] text-beige">
+                    Set an accurate date to close the restaurant (e.g. after 10 days for holiday or maintenance)
+                  </span>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.scheduledClosureEnabled)}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      scheduledClosureEnabled: e.target.checked,
+                      scheduledClosureDate:
+                        e.target.checked && !settings.scheduledClosureDate
+                          ? getFutureDateIso(10)
+                          : settings.scheduledClosureDate,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-1 border-t border-charcoal-border/60">
+              <div>
+                <label className="block text-beige mb-1.5 font-medium">
+                  Accurate Closure Date
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    min={todayIso}
+                    value={settings.scheduledClosureDate || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        scheduledClosureDate: e.target.value,
+                        scheduledClosureEnabled: Boolean(e.target.value),
+                      })
+                    }
+                    className="px-3 py-2 rounded-xl bg-charcoal-950 border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                  />
+                  {[7, 10, 15, 30].map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      onClick={() =>
+                        setSettings({
+                          ...settings,
+                          scheduledClosureEnabled: true,
+                          scheduledClosureDate: getFutureDateIso(days),
+                        })
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                        settings.scheduledClosureEnabled &&
+                        settings.scheduledClosureDate === getFutureDateIso(days)
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                          : 'bg-charcoal-card border-charcoal-border text-beige hover:border-gold/50 hover:text-warmwhite'
+                      }`}
+                    >
+                      +{days} Days
+                    </button>
+                  ))}
+                  {settings.scheduledClosureDate && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings({
+                          ...settings,
+                          scheduledClosureEnabled: false,
+                          scheduledClosureDate: '',
+                          scheduledClosureReason: '',
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-charcoal-border text-[11px] text-beige-muted hover:text-rose-400 hover:border-rose-400/50 transition-colors"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {settings.scheduledClosureEnabled && settings.scheduledClosureDate && (() => {
+                  const diff = getDaysUntilClosure(settings.scheduledClosureDate);
+                  if (diff === null) return null;
+                  if (diff > 0) {
+                    return (
+                      <span className="text-[11px] text-amber-300 mt-1.5 block font-medium">
+                        Scheduled to close in {diff} day{diff === 1 ? '' : 's'} ({settings.scheduledClosureDate})
+                      </span>
+                    );
+                  }
+                  if (diff === 0) {
+                    return (
+                      <span className="text-[11px] text-rose-400 mt-1.5 block font-medium">
+                        Closure date is today ({settings.scheduledClosureDate})
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="text-[11px] text-rose-400 mt-1.5 block font-medium">
+                      Closure date passed ({settings.scheduledClosureDate})
+                    </span>
+                  );
+                })()}
+              </div>
+
+              <div>
+                <label className="block text-beige mb-1.5 font-medium">
+                  Closure Reason / Guest Notice (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Closed for annual maintenance / festival holiday"
+                  value={settings.scheduledClosureReason || ''}
+                  onChange={(e) =>
+                    setSettings({ ...settings, scheduledClosureReason: e.target.value })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal-950 border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                />
+              </div>
             </div>
           </div>
         </div>
