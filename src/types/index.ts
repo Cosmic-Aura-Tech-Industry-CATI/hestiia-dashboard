@@ -330,6 +330,9 @@ export interface RestaurantSettings {
   minOrderValue: number;
   orderAcceptanceEnabled: boolean;
   tableReservationEnabled: boolean;
+  scheduledClosureEnabled?: boolean;
+  scheduledClosureDate?: string;
+  scheduledClosureReason?: string;
   invoicePrefix: string;
   gstin?: string;
   zomatoRating: string;
