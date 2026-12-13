@@ -21,12 +21,14 @@ import { adminApi } from '../services/adminApi';
 import { saveAuthSession } from '../services/apiClient';
 
 type LoginStep = 'CREDENTIALS' | 'OTP_VERIFY' | 'FORGOT_REQUEST' | 'FORGOT_RESET' | 'FORGOT_SUCCESS';
+type LoginMode = 'admin' | 'staff';
 
 export const AdminLogin: React.FC = () => {
   const router = useRouter();
 
   // Core Login State
   const [step, setStep] = useState<LoginStep>('CREDENTIALS');
+  const [loginMode, setLoginMode] = useState<LoginMode>('admin');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -77,6 +79,15 @@ export const AdminLogin: React.FC = () => {
   // ==========================================
   // Handlers: Step 1 - Credential Check
   // ==========================================
+  const handleLoginModeChange = (mode: LoginMode) => {
+    if (mode === loginMode) return;
+    setLoginMode(mode);
+    setUsername('');
+    setPassword('');
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  };
+
   const handleCredentialSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -99,6 +110,10 @@ export const AdminLogin: React.FC = () => {
         }
         setStep('OTP_VERIFY');
       } else if ((res.token || res.accessToken) && res.user) {
+        if (loginMode === 'staff' && (res.user.role || '').toUpperCase() !== 'STAFF') {
+          setErrorMessage('This account is not a staff account. Please use Admin login.');
+          return;
+        }
         const token = res.token || res.accessToken!;
         saveAuthSession({ token, refreshToken: res.refreshToken, user: res.user });
         router.replace('/admin/dashboard');
@@ -194,6 +209,10 @@ export const AdminLogin: React.FC = () => {
       });
 
       if (res.success && (res.token || res.accessToken)) {
+        if (loginMode === 'staff' && (res.user?.role || '').toUpperCase() !== 'STAFF') {
+          setErrorMessage('This account is not a staff account. Please use Admin login.');
+          return;
+        }
         const token = res.token || res.accessToken!;
         saveAuthSession({ token, refreshToken: res.refreshToken, user: res.user });
         router.replace('/admin/dashboard');
@@ -392,22 +411,49 @@ export const AdminLogin: React.FC = () => {
         {/* ========================================================================= */}
         {step === 'CREDENTIALS' && (
           <div className="relative rounded-3xl bg-charcoal-900/65 backdrop-blur-2xl border border-white/10 border-t-gold/40 p-7 sm:p-9 shadow-[0_20px_50px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.12)] transition-all duration-300">
+            <div className="grid grid-cols-2 gap-1 p-1 mb-6 rounded-xl bg-charcoal/70 border border-charcoal-border">
+              <button
+                type="button"
+                onClick={() => handleLoginModeChange('admin')}
+                className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer ${
+                  loginMode === 'admin'
+                    ? 'bg-gradient-to-r from-gold via-gold-light to-gold text-charcoal-950 font-bold shadow-[0_2px_12px_rgba(212,175,55,0.25)]'
+                    : 'text-beige-muted hover:text-warmwhite'
+                }`}
+              >
+                Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLoginModeChange('staff')}
+                className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer ${
+                  loginMode === 'staff'
+                    ? 'bg-gradient-to-r from-gold via-gold-light to-gold text-charcoal-950 font-bold shadow-[0_2px_12px_rgba(212,175,55,0.25)]'
+                    : 'text-beige-muted hover:text-warmwhite'
+                }`}
+              >
+                Staff
+              </button>
+            </div>
+
             <div className="mb-6">
               <h2 className="font-serif text-xl font-semibold text-warmwhite flex items-center space-x-2">
-                <span>Authorized Sign In</span>
+                <span>{loginMode === 'staff' ? 'Staff Sign In' : 'Authorized Sign In'}</span>
                 <span className="px-2 py-0.5 text-[10px] font-sans font-bold bg-gold/15 text-gold border border-gold/30 rounded-full uppercase tracking-wider">
                   2-Step
                 </span>
               </h2>
               <p className="text-xs text-beige mt-1">
-                Enter your credentials. A secure verification code will be dispatched to your registered email.
+                {loginMode === 'staff'
+                  ? 'Enter your staff credentials. A secure verification code will be dispatched to your registered email.'
+                  : 'Enter your credentials. A secure verification code will be dispatched to your registered email.'}
               </p>
             </div>
 
             <form onSubmit={handleCredentialSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-beige mb-1.5">
-                  Username or Staff Email
+                  {loginMode === 'staff' ? 'Staff Username or Email' : 'Username or Staff Email'}
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-beige-muted">
