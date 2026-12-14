@@ -33,6 +33,9 @@ import { LoadingState } from '../components/common/LoadingState';
 import { EmptyState } from '../components/common/EmptyState';
 import { useToast } from '../components/common/ToastContext';
 import { NewOrderModal } from '../components/orders/NewOrderModal';
+import { useAutoRefresh } from '../hooks/useAutoRefresh';
+
+const ORDERS_CACHE_KEY = 'hestiia_orders_cache';
 
 export const OrdersManagement: React.FC = () => {
   const searchParams = useSearchParams();
@@ -81,6 +84,11 @@ export const OrdersManagement: React.FC = () => {
         setOrders(res.orders);
         setTotalPages(res.totalPages);
         setTotalOrders(res.total);
+        if (!searchQuery && orderStatus === 'all' && paymentStatus === 'all' && fulfillmentType === 'all' && page === 1 && viewMode === 'table') {
+          try {
+            sessionStorage.setItem(ORDERS_CACHE_KEY, JSON.stringify({ orders: res.orders, totalPages: res.totalPages, total: res.total }));
+          } catch {}
+        }
       }
     } catch (err: any) {
       if (!silent) {
@@ -97,17 +105,28 @@ export const OrdersManagement: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!searchQuery && orderStatus === 'all' && paymentStatus === 'all' && fulfillmentType === 'all' && page === 1 && viewMode === 'table') {
+      try {
+        const cached = sessionStorage.getItem(ORDERS_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          setOrders(parsed.orders || []);
+          setTotalPages(parsed.totalPages || 1);
+          setTotalOrders(parsed.total || 0);
+          setIsLoading(false);
+          fetchOrders(true);
+          return;
+        }
+      } catch {}
+    }
     fetchOrders();
   }, [orderStatus, paymentStatus, fulfillmentType, page, viewMode]);
 
-  // Background Auto-Polling every 25 seconds for live order flow
-  useEffect(() => {
-    const interval = setInterval(() => {
-      fetchOrders(true);
-      fetchLiveKitchenCount();
-    }, 25000);
-    return () => clearInterval(interval);
-  }, [orderStatus, paymentStatus, fulfillmentType, page, searchQuery, viewMode]);
+  // Real-time visibility-aware auto-refresh every 10 seconds
+  useAutoRefresh(() => {
+    fetchOrders(true);
+    fetchLiveKitchenCount();
+  }, 10000);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
