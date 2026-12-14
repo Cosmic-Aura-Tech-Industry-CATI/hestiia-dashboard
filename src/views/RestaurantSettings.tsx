@@ -59,7 +59,7 @@ export const RestaurantSettings: React.FC = () => {
     return d.toISOString().split('T')[0];
   };
 
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = new Intl.DateTimeFormat('en-CA').format(new Date());
 
   const getDaysUntilClosure = (dateStr?: string) => {
     if (!dateStr) return null;

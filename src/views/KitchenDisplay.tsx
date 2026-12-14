@@ -295,28 +295,6 @@ export const KitchenDisplay: React.FC = () => {
                     </div>
                   )}
                 </div>
-
-                <div className="pt-2 border-t border-charcoal-border">
-                  {!isPreparing ? (
-                    <button
-                      onClick={() => handleMarkPreparing(t)}
-                      disabled={updatingId === t.id}
-                      className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-charcoal font-bold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                    >
-                      <Flame className="w-4 h-4" />
-                      <span>{updatingId === t.id ? 'Starting...' : 'Start Preparing'}</span>
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => handleMarkReady(t)}
-                      disabled={updatingId === t.id}
-                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{updatingId === t.id ? 'Updating...' : 'Mark Ready'}</span>
-                    </button>
-                  )}
-                </div>
               </div>
             );
           })}

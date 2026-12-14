@@ -41,7 +41,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
         : adminApi.getSettings().catch(() => null);
 
     // Verify session and fetch settings in parallel for fast initial load
-    Promise.all([adminApi.getMe(), fetchRoleSettings(cachedUser?.role)])
+    const meRequest = isStaffRole(cachedUser?.role) ? adminApi.staffGetMe() : adminApi.getMe();
+    Promise.all([meRequest, fetchRoleSettings(cachedUser?.role)])
       .then(([meRes, settingsRes]) => {
         if (meRes.success && meRes.user) {
           setUser(meRes.user);
@@ -80,7 +81,11 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const handleLogout = async () => {
     try {
-      await adminApi.logout();
+      if (isStaffRole(user?.role)) {
+        await adminApi.staffLogout();
+      } else {
+        await adminApi.logout();
+      }
     } catch {
       // Proceed with client logout even if network fails
     }
