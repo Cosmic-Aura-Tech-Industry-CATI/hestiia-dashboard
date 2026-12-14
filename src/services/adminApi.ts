@@ -99,6 +99,23 @@ export const adminApi = {
       message: string;
     }>('/admin/auth/login', credentials);
   },
+  staffLogin: async (credentials: { email?: string; username?: string; password: string }) => {
+    return ApiClient.post<{
+      success: boolean;
+      requireOtp?: boolean;
+      otpSessionId?: string;
+      email?: string;
+      maskedEmail?: string;
+      expiresInSeconds?: number;
+      resendCooldownSeconds?: number;
+      devOtp?: string;
+      token?: string;
+      accessToken?: string;
+      refreshToken?: string;
+      user?: AdminUser;
+      message: string;
+    }>('/staff/auth/login', credentials);
+  },
   verifyOtp: async (data: { email?: string; otpSessionId?: string; otp: string }) => {
     return ApiClient.post<{
       success: boolean;
@@ -108,6 +125,16 @@ export const adminApi = {
       user: AdminUser;
       message: string;
     }>('/admin/auth/verify-otp', data);
+  },
+  staffVerifyOtp: async (data: { email?: string; otpSessionId?: string; otp: string }) => {
+    return ApiClient.post<{
+      success: boolean;
+      token?: string;
+      accessToken?: string;
+      refreshToken?: string;
+      user: AdminUser;
+      message: string;
+    }>('/staff/auth/verify-otp', data);
   },
   resendOtp: async (data: { email?: string; username?: string; otpSessionId?: string }) => {
     return ApiClient.post<{
@@ -119,6 +146,17 @@ export const adminApi = {
       devOtp?: string;
       message: string;
     }>('/admin/auth/resend-otp', data);
+  },
+  staffResendOtp: async (data: { email?: string; username?: string; otpSessionId?: string }) => {
+    return ApiClient.post<{
+      success: boolean;
+      email?: string;
+      maskedEmail?: string;
+      resendCooldownSeconds?: number;
+      expiresInSeconds?: number;
+      devOtp?: string;
+      message: string;
+    }>('/staff/auth/resend-otp', data);
   },
   refreshToken: async (data?: { refreshToken?: string }) => {
     return ApiClient.post<{
@@ -146,8 +184,14 @@ export const adminApi = {
   getMe: async () => {
     return ApiClient.get<{ success: boolean; user: AdminUser }>('/admin/auth/me');
   },
+  staffGetMe: async () => {
+    return ApiClient.get<{ success: boolean; user: AdminUser }>('/staff/auth/me');
+  },
   logout: async () => {
     return ApiClient.post<{ success: boolean; message: string }>('/admin/auth/logout');
+  },
+  staffLogout: async () => {
+    return ApiClient.post<{ success: boolean; message: string }>('/staff/auth/logout');
   },
   changePassword: async (passwords: { currentPassword: string; newPassword: string }) => {
     return ApiClient.post<{ success: boolean; message: string }>('/admin/auth/change-password', passwords);

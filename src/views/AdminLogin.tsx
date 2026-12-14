@@ -96,7 +96,10 @@ export const AdminLogin: React.FC = () => {
     setDevOtpNotification(null);
 
     try {
-      const res = await adminApi.login({ username, password });
+      const res =
+        loginMode === 'staff'
+          ? await adminApi.staffLogin({ username, password })
+          : await adminApi.login({ username, password });
 
       if (res.requireOtp) {
         const emailToUse = res.email || username;
@@ -116,7 +119,11 @@ export const AdminLogin: React.FC = () => {
         }
         const token = res.token || res.accessToken!;
         saveAuthSession({ token, refreshToken: res.refreshToken, user: res.user });
-        router.replace('/admin/dashboard');
+        const targetRoute =
+          loginMode === 'staff' || (res.user?.role || '').toUpperCase() === 'STAFF'
+            ? '/admin/staff'
+            : '/admin/dashboard';
+        router.replace(targetRoute);
       } else {
         setErrorMessage(res.message || 'Login failed. Please verify your credentials.');
       }
@@ -202,11 +209,15 @@ export const AdminLogin: React.FC = () => {
     setErrorMessage(null);
 
     try {
-      const res = await adminApi.verifyOtp({
+      const payload = {
         email: userEmail,
         otpSessionId,
         otp: code,
-      });
+      };
+      const res =
+        loginMode === 'staff'
+          ? await adminApi.staffVerifyOtp(payload)
+          : await adminApi.verifyOtp(payload);
 
       if (res.success && (res.token || res.accessToken)) {
         if (loginMode === 'staff' && (res.user?.role || '').toUpperCase() !== 'STAFF') {
@@ -215,7 +226,11 @@ export const AdminLogin: React.FC = () => {
         }
         const token = res.token || res.accessToken!;
         saveAuthSession({ token, refreshToken: res.refreshToken, user: res.user });
-        router.replace('/admin/dashboard');
+        const targetRoute =
+          loginMode === 'staff' || (res.user?.role || '').toUpperCase() === 'STAFF'
+            ? '/admin/staff'
+            : '/admin/dashboard';
+        router.replace(targetRoute);
       } else {
         setErrorMessage(res.message || 'Invalid or expired verification code.');
       }
@@ -232,11 +247,15 @@ export const AdminLogin: React.FC = () => {
     setErrorMessage(null);
 
     try {
-      const res = await adminApi.resendOtp({
+      const payload = {
         email: userEmail,
         username,
         otpSessionId,
-      });
+      };
+      const res =
+        loginMode === 'staff'
+          ? await adminApi.staffResendOtp(payload)
+          : await adminApi.resendOtp(payload);
       setResendCooldown(res.resendCooldownSeconds || res.expiresInSeconds || 60);
       setSuccessMessage(res.message || 'A fresh verification code has been dispatched.');
       if (res.devOtp) {

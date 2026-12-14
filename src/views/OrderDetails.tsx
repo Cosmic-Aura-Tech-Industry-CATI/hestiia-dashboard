@@ -551,17 +551,7 @@ export const OrderDetails: React.FC = () => {
                 </button>
               )}
 
-              {['pending', 'confirmed'].includes(order.orderStatus) && (
-                <button
-                  disabled={isUpdating}
-                  onClick={() => handleUpdateStatus('preparing')}
-                  className="w-full py-2.5 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md"
-                >
-                  Send to Kitchen (Preparing)
-                </button>
-              )}
-
-              {['preparing', 'confirmed'].includes(order.orderStatus) && (
+              {['pending', 'confirmed', 'preparing'].includes(order.orderStatus) && (
                 <button
                   disabled={isUpdating}
                   onClick={() =>
@@ -570,27 +560,6 @@ export const OrderDetails: React.FC = () => {
                   className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md"
                 >
                   {order.fulfillmentType === 'delivery' ? 'Dispatch with Delivery Partner' : 'Mark Ready for Pickup'}
-                </button>
-              )}
-
-              {['out_for_delivery', 'ready_for_pickup', 'preparing'].includes(order.orderStatus) && (
-                <button
-                  disabled={isUpdating}
-                  onClick={() => handleUpdateStatus('completed')}
-                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md"
-                >
-                  Mark Completed & Delivered
-                </button>
-              )}
-
-              {order.orderStatus !== 'cancelled' && order.orderStatus !== 'completed' && (
-                <button
-                  disabled={isUpdating}
-                  onClick={() => setIsCancelModalOpen(true)}
-                  className="w-full py-2 px-3 rounded-xl bg-charcoal border border-rose-600/40 text-rose-400 hover:bg-rose-950/40 font-semibold text-xs transition-all flex items-center justify-center space-x-1.5"
-                >
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Void / Cancel Order</span>
                 </button>
               )}
 
