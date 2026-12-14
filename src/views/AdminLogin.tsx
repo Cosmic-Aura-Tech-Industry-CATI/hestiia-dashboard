@@ -119,11 +119,7 @@ export const AdminLogin: React.FC = () => {
         }
         const token = res.token || res.accessToken!;
         saveAuthSession({ token, refreshToken: res.refreshToken, user: res.user });
-        const targetRoute =
-          loginMode === 'staff' || (res.user?.role || '').toUpperCase() === 'STAFF'
-            ? '/admin/staff'
-            : '/admin/dashboard';
-        router.replace(targetRoute);
+        router.replace('/admin/dashboard');
       } else {
         setErrorMessage(res.message || 'Login failed. Please verify your credentials.');
       }
@@ -226,11 +222,7 @@ export const AdminLogin: React.FC = () => {
         }
         const token = res.token || res.accessToken!;
         saveAuthSession({ token, refreshToken: res.refreshToken, user: res.user });
-        const targetRoute =
-          loginMode === 'staff' || (res.user?.role || '').toUpperCase() === 'STAFF'
-            ? '/admin/staff'
-            : '/admin/dashboard';
-        router.replace(targetRoute);
+        router.replace('/admin/dashboard');
       } else {
         setErrorMessage(res.message || 'Invalid or expired verification code.');
       }

@@ -32,6 +32,9 @@ import { LoadingState } from '../components/common/LoadingState';
 import { EmptyState } from '../components/common/EmptyState';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { useToast } from '../components/common/ToastContext';
+import { useAutoRefresh } from '../hooks/useAutoRefresh';
+
+const BOOKINGS_CACHE_KEY = 'hestiia_bookings_cache';
 
 export const TableBookings: React.FC = () => {
   const [bookings, setBookings] = useState<TableBooking[]>([]);
@@ -78,9 +81,9 @@ export const TableBookings: React.FC = () => {
     return d.toISOString().split('T')[0];
   }, []);
 
-  const fetchBookings = async (targetPage = page) => {
+  const fetchBookings = async (targetPage = page, silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const res = await adminApi.getBookings({
         search: searchQuery || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
@@ -92,18 +95,41 @@ export const TableBookings: React.FC = () => {
         setBookings(res.bookings);
         setTotalPages(res.totalPages || 1);
         setTotalBookings(res.total ?? res.bookings.length);
+        if (!searchQuery && statusFilter === 'all' && !dateFilter && targetPage === 1) {
+          try {
+            sessionStorage.setItem(BOOKINGS_CACHE_KEY, JSON.stringify({ bookings: res.bookings, totalPages: res.totalPages || 1, total: res.total ?? res.bookings.length }));
+          } catch {}
+        }
       }
     } catch (err: any) {
-      error(err.message || 'Failed to fetch table reservation inquiries.');
+      if (!silent) error(err.message || 'Failed to fetch table reservation inquiries.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     setPage(1);
+    if (!searchQuery && statusFilter === 'all' && !dateFilter) {
+      try {
+        const cached = sessionStorage.getItem(BOOKINGS_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          setBookings(parsed.bookings || []);
+          setTotalPages(parsed.totalPages || 1);
+          setTotalBookings(parsed.total || 0);
+          setIsLoading(false);
+          fetchBookings(1, true);
+          return;
+        }
+      } catch {}
+    }
     fetchBookings(1);
   }, [statusFilter, dateFilter]);
+
+  useAutoRefresh(() => {
+    fetchBookings(page, true);
+  }, 10000);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();

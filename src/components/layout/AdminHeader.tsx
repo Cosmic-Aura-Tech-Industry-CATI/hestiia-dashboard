@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Menu, Plus, ShoppingBag, ExternalLink, Bell, CheckCheck, Check, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useAutoRefresh } from '../../hooks/useAutoRefresh';
+import { initNotificationAudioUnlock, playNotificationAlertSound } from '../../utils/notificationSound';
 import { AdminUser, NotificationItem, RestaurantSettings } from '../../types';
 import { isStaffRole } from '../../services/apiClient';
 import { adminApi } from '../../services/adminApi';
@@ -32,6 +34,12 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
   const [unreadCount, setUnreadCount] = useState(0);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const hasInitializedNotificationsRef = useRef(false);
+
+  useEffect(() => {
+    initNotificationAudioUnlock();
+  }, []);
 
   const fetchHeaderNotifications = useCallback(async () => {
     if (!user) return;
@@ -42,7 +50,20 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
         skip: 0,
       });
       if (res.success) {
-        setNotifications(res.notifications || []);
+        const incoming = res.notifications || [];
+        if (!hasInitializedNotificationsRef.current) {
+          incoming.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+          hasInitializedNotificationsRef.current = true;
+        } else {
+          const hasNewUnread = incoming.some(
+            (n) => !n.isRead && !seenNotificationIdsRef.current.has(n.id)
+          );
+          incoming.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+          if (hasNewUnread) {
+            playNotificationAlertSound();
+          }
+        }
+        setNotifications(incoming);
         setUnreadCount(res.unreadCount || 0);
       }
     } catch {
@@ -52,14 +73,14 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
 
   useEffect(() => {
     fetchHeaderNotifications();
-    const timer = setInterval(fetchHeaderNotifications, 30000);
     const handleSync = () => fetchHeaderNotifications();
     window.addEventListener('hestiia:notifications-updated', handleSync);
     return () => {
-      clearInterval(timer);
       window.removeEventListener('hestiia:notifications-updated', handleSync);
     };
   }, [fetchHeaderNotifications]);
+
+  useAutoRefresh(fetchHeaderNotifications, 10000, Boolean(user));
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {

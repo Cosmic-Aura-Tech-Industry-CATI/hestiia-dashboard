@@ -70,6 +70,18 @@ export const NotificationsManagement: React.FC = () => {
           setNotifications(res.notifications || []);
           setTotal(res.total || 0);
           setUnreadCount(res.unreadCount || 0);
+          if (targetPage === 1 && readFilter === 'all' && recipientFilter === (isStaff ? 'staff' : 'all')) {
+            try {
+              sessionStorage.setItem(
+                'hestiia_notifications_cache',
+                JSON.stringify({
+                  notifications: res.notifications || [],
+                  total: res.total || 0,
+                  unreadCount: res.unreadCount || 0,
+                })
+              );
+            } catch {}
+          }
         }
       } catch (err: any) {
         error(err.message || 'Failed to load notifications.');
@@ -84,6 +96,20 @@ export const NotificationsManagement: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
+    if (recipientFilter === (isStaff ? 'staff' : 'all') && readFilter === 'all') {
+      try {
+        const cached = sessionStorage.getItem('hestiia_notifications_cache');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          setNotifications(parsed.notifications || []);
+          setTotal(parsed.total || 0);
+          setUnreadCount(parsed.unreadCount || 0);
+          setIsLoading(false);
+          fetchNotifications(true, 1);
+          return;
+        }
+      } catch {}
+    }
     fetchNotifications(false, 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipientFilter, readFilter]);
@@ -91,7 +117,15 @@ export const NotificationsManagement: React.FC = () => {
   useEffect(() => {
     const handleSync = () => fetchNotifications(true, page);
     window.addEventListener('hestiia:notifications-updated', handleSync);
-    return () => window.removeEventListener('hestiia:notifications-updated', handleSync);
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        fetchNotifications(true, page);
+      }
+    }, 10000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('hestiia:notifications-updated', handleSync);
+    };
   }, [fetchNotifications, page]);
 
   const adminAlertsCount = useMemo(
