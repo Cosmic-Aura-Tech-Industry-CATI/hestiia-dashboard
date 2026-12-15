@@ -37,6 +37,8 @@ export interface FoodItem {
   description: string;
   fullDescription: string;
   price: number;
+  fullPrice?: number;
+  halfPrice?: number;
   compareAtPrice?: number;
   image: string;
   isVeg: boolean;

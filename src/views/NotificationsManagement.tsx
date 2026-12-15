@@ -117,6 +117,7 @@ export const NotificationsManagement: React.FC = () => {
   useEffect(() => {
     const handleSync = () => fetchNotifications(true, page);
     window.addEventListener('hestiia:notifications-updated', handleSync);
+    window.addEventListener('hestiia:notifications-arrived', handleSync);
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         fetchNotifications(true, page);
@@ -125,6 +126,7 @@ export const NotificationsManagement: React.FC = () => {
     return () => {
       clearInterval(timer);
       window.removeEventListener('hestiia:notifications-updated', handleSync);
+      window.removeEventListener('hestiia:notifications-arrived', handleSync);
     };
   }, [fetchNotifications, page]);
 

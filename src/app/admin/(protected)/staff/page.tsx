@@ -1,5 +1,5 @@
-import { StaffManagement } from '@/views/StaffManagement';
+import { redirect } from 'next/navigation';
 
 export default function StaffPage() {
-  return <StaffManagement />;
+  redirect('/admin/dashboard');
 }

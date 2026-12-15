@@ -55,12 +55,13 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
           incoming.forEach((n) => seenNotificationIdsRef.current.add(n.id));
           hasInitializedNotificationsRef.current = true;
         } else {
-          const hasNewUnread = incoming.some(
+          const newUnread = incoming.filter(
             (n) => !n.isRead && !seenNotificationIdsRef.current.has(n.id)
           );
           incoming.forEach((n) => seenNotificationIdsRef.current.add(n.id));
-          if (hasNewUnread) {
-            playNotificationAlertSound();
+          if (newUnread.length > 0) {
+            playNotificationAlertSound(newUnread.length);
+            window.dispatchEvent(new Event('hestiia:notifications-arrived'));
           }
         }
         setNotifications(incoming);
@@ -80,7 +81,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
     };
   }, [fetchHeaderNotifications]);
 
-  useAutoRefresh(fetchHeaderNotifications, 10000, Boolean(user));
+  useAutoRefresh(fetchHeaderNotifications, 10000, Boolean(user), true);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
