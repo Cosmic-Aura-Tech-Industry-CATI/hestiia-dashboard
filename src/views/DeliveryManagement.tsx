@@ -24,6 +24,7 @@ import { getCachedAuthUser, isStaffRole } from '../services/apiClient';
 import {
   AdminUser,
   DeliveryAssignment,
+  DeliveryRider,
   DeliveryTrackingStatus,
   DeliveryZone,
   Order,
@@ -34,15 +35,6 @@ import { EmptyState } from '../components/common/EmptyState';
 import { useToast } from '../components/common/ToastContext';
 
 type DeliveryTab = 'dispatches' | 'riders' | 'zones';
-
-interface SavedRider {
-  id: string;
-  name: string;
-  phone: string;
-  vehicleNumber?: string;
-}
-
-const SAVED_RIDERS_KEY = 'hestiia_saved_riders';
 
 function getTrackingBadge(status: DeliveryTrackingStatus) {
   if (status === 'delivered') return 'bg-emerald-950/60 text-emerald-300 border-emerald-600/40';
@@ -70,8 +62,11 @@ export const DeliveryManagement: React.FC = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
 
-  // Saved Riders Roster
-  const [riders, setRiders] = useState<SavedRider[]>([]);
+  // Saved Riders Roster (Backend)
+  const [riders, setRiders] = useState<DeliveryRider[]>([]);
+  const [isLoadingRiders, setIsLoadingRiders] = useState(true);
+  const [isSavingRider, setIsSavingRider] = useState(false);
+  const [deletingRiderId, setDeletingRiderId] = useState<string | null>(null);
   const [isAddRiderOpen, setIsAddRiderOpen] = useState(false);
   const [riderForm, setRiderForm] = useState({ name: '', phone: '', vehicleNumber: '' });
   const [selectedRiderId, setSelectedRiderId] = useState('');
@@ -182,24 +177,30 @@ export const DeliveryManagement: React.FC = () => {
       .catch(() => {});
   };
 
-  useEffect(() => {
+  const fetchRiders = useCallback(async () => {
     try {
-      const raw = localStorage.getItem(SAVED_RIDERS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setRiders(parsed);
+      setIsLoadingRiders(true);
+      const res = await adminApi.getDeliveryRiders();
+      if (res.success && Array.isArray(res.riders)) {
+        setRiders(res.riders);
       }
-    } catch {}
+    } catch (err: any) {
+      error(err.message || 'Failed to load delivery riders.');
+    } finally {
+      setIsLoadingRiders(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const persistRiders = (next: SavedRider[]) => {
-    setRiders(next);
+  useEffect(() => {
+    // Ensure legacy client-side rider cache is cleared; riders are stored in backend only
     try {
-      localStorage.setItem(SAVED_RIDERS_KEY, JSON.stringify(next));
+      localStorage.removeItem('hestiia_saved_riders');
     } catch {}
-  };
+    fetchRiders();
+  }, [fetchRiders]);
 
-  const handleAddRiderSubmit = (e: React.FormEvent) => {
+  const handleAddRiderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = riderForm.name.trim();
     const phone = riderForm.phone.trim();
@@ -208,21 +209,39 @@ export const DeliveryManagement: React.FC = () => {
       error('Rider name and phone number are required.');
       return;
     }
-    const newRider: SavedRider = {
-      id: `rider_${Date.now()}`,
-      name,
-      phone,
-      vehicleNumber,
-    };
-    persistRiders([newRider, ...riders]);
-    setRiderForm({ name: '', phone: '', vehicleNumber: '' });
-    setIsAddRiderOpen(false);
-    success(`Rider "${name}" added.`);
+    try {
+      setIsSavingRider(true);
+      const res = await adminApi.createDeliveryRider({
+        name,
+        phone,
+        vehicleNumber: vehicleNumber || undefined,
+      });
+      if (res.success && res.rider) {
+        setRiders((prev) => [res.rider, ...prev]);
+        setRiderForm({ name: '', phone: '', vehicleNumber: '' });
+        setIsAddRiderOpen(false);
+        success(res.message || `Rider "${name}" added.`);
+      }
+    } catch (err: any) {
+      error(err.message || 'Failed to save rider.');
+    } finally {
+      setIsSavingRider(false);
+    }
   };
 
-  const handleRemoveRider = (id: string) => {
-    persistRiders(riders.filter((r) => r.id !== id));
-    success('Rider removed from saved roster.');
+  const handleRemoveRider = async (id: string) => {
+    try {
+      setDeletingRiderId(id);
+      const res = await adminApi.deleteDeliveryRider(id);
+      if (res.success) {
+        setRiders((prev) => prev.filter((r) => r.id !== id));
+        success(res.message || 'Rider removed from roster.');
+      }
+    } catch (err: any) {
+      error(err.message || 'Failed to remove rider.');
+    } finally {
+      setDeletingRiderId(null);
+    }
   };
 
   const fetchDeliveryOrders = useCallback(async () => {
@@ -243,7 +262,7 @@ export const DeliveryManagement: React.FC = () => {
     fetchDeliveryOrders();
   }, [fetchDeliveryOrders]);
 
-  const handleOpenAssign = async (existing?: DeliveryAssignment, preselectedRider?: SavedRider) => {
+  const handleOpenAssign = async (existing?: DeliveryAssignment, preselectedRider?: DeliveryRider) => {
     setSelectedRiderId(preselectedRider?.id || '');
     let autoOrderNumber = existing?.orderNumber || '';
     if (!autoOrderNumber) {
@@ -398,10 +417,13 @@ export const DeliveryManagement: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => fetchDeliveries(true, page)}
+              onClick={() => {
+                fetchDeliveries(true, page);
+                fetchRiders();
+              }}
               disabled={isRefreshing}
               className="p-2.5 rounded-xl bg-charcoal border border-charcoal-border text-beige hover:text-gold hover:border-gold/40 transition-colors cursor-pointer"
-              title="Refresh Dispatches"
+              title="Refresh Dispatches & Riders"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-gold' : ''}`} />
             </button>
@@ -727,7 +749,9 @@ export const DeliveryManagement: React.FC = () => {
       {/* TAB 2: SAVED RIDERS */}
       {activeTab === 'riders' && (
         <div className="space-y-4">
-          {riders.length === 0 ? (
+          {isLoadingRiders ? (
+            <LoadingState message="Loading saved delivery riders..." />
+          ) : riders.length === 0 ? (
             <EmptyState
               icon={<UserPlus className="w-7 h-7 text-gold" />}
               title="No Saved Riders Yet"
@@ -765,8 +789,9 @@ export const DeliveryManagement: React.FC = () => {
                     {!isStaff && (
                       <button
                         type="button"
+                        disabled={deletingRiderId === r.id}
                         onClick={() => handleRemoveRider(r.id)}
-                        className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500/40 text-beige hover:text-rose-400 cursor-pointer"
+                        className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500/40 text-beige hover:text-rose-400 cursor-pointer disabled:opacity-50"
                         title="Remove Rider"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1065,10 +1090,11 @@ export const DeliveryManagement: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold uppercase tracking-wider inline-flex items-center space-x-1.5 cursor-pointer"
+                  disabled={isSavingRider}
+                  className="px-5 py-2 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold uppercase tracking-wider inline-flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>Save Rider</span>
+                  <span>{isSavingRider ? 'Saving...' : 'Save Rider'}</span>
                 </button>
               </div>
             </form>

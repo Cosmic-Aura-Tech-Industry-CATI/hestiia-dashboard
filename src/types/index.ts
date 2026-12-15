@@ -582,6 +582,17 @@ export interface DeliveryZone {
   isActive: boolean;
 }
 
+export interface DeliveryRider {
+  id: string;
+  _id?: string;
+  name: string;
+  phone: string;
+  vehicleNumber?: string;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface DeliveryAssignment {
   id: string;
   _id?: string;
