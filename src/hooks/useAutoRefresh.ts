@@ -6,7 +6,12 @@ import { useEffect, useRef } from 'react';
  * Runs a silent background refresh on an interval while the tab is visible,
  * and immediately refreshes when the user returns to the tab.
  */
-export function useAutoRefresh(callback: () => void, intervalMs = 10000, enabled = true) {
+export function useAutoRefresh(
+  callback: () => void,
+  intervalMs = 10000,
+  enabled = true,
+  allowBackground = false
+) {
   const savedCallback = useRef(callback);
 
   useEffect(() => {
@@ -17,7 +22,7 @@ export function useAutoRefresh(callback: () => void, intervalMs = 10000, enabled
     if (!enabled) return;
 
     const tick = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (allowBackground || typeof document === 'undefined' || document.visibilityState === 'visible') {
         savedCallback.current();
       }
     };
@@ -38,5 +43,5 @@ export function useAutoRefresh(callback: () => void, intervalMs = 10000, enabled
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', handleVisibilityOrFocus);
     };
-  }, [intervalMs, enabled]);
+  }, [intervalMs, enabled, allowBackground]);
 }

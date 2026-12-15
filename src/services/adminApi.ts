@@ -332,8 +332,10 @@ export const adminApi = {
     }
     return res;
   },
-  deleteDish: async (id: string) => {
-    return ApiClient.delete<{ success: boolean; archived?: boolean; message: string }>(`/menu/admin/${id}`);
+  deleteDish: async (id: string, force = false) => {
+    return ApiClient.delete<{ success: boolean; archived?: boolean; message: string }>(
+      `/menu/admin/${id}${force ? '?force=true' : ''}`
+    );
   },
 
   // Categories

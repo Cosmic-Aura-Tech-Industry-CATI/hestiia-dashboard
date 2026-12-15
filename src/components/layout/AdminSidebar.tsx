@@ -29,8 +29,6 @@ import {
   Truck,
   Crown,
   Percent,
-  ChefHat,
-  UserCheck,
   LayoutGrid,
   Landmark,
 } from 'lucide-react';
@@ -47,13 +45,11 @@ interface AdminSidebarProps {
 const navItems = [
   { label: 'Overview', icon: LayoutDashboard, path: '/admin/dashboard', staffAllowed: true },
   { label: 'Orders', icon: ShoppingBag, path: '/admin/orders', staffAllowed: true },
-  { label: 'Kitchen Display', icon: ChefHat, path: '/admin/kitchen', staffAllowed: true },
   { label: 'Delivery Dispatch', icon: Truck, path: '/admin/delivery', staffAllowed: true },
   { label: 'Food Menu', icon: UtensilsCrossed, path: '/admin/menu', staffAllowed: false },
   { label: 'Categories', icon: Tags, path: '/admin/categories', staffAllowed: false },
   { label: 'Customers', icon: Users, path: '/admin/customers', staffAllowed: false },
   { label: 'Loyalty Club', icon: Crown, path: '/admin/loyalty', staffAllowed: true },
-  { label: 'Staff & Shifts', icon: UserCheck, path: '/admin/staff', staffAllowed: true },
   { label: 'Payments & Billing', icon: CreditCard, path: '/admin/payments', staffAllowed: false },
   { label: 'Pricing & Taxes', icon: Percent, path: '/admin/pricing', staffAllowed: true },
   { label: 'GST & GSTR-3B', icon: Landmark, path: '/admin/tax', staffAllowed: false },

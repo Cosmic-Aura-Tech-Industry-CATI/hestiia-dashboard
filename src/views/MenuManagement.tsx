@@ -53,6 +53,7 @@ export const MenuManagement: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingDish, setEditingDish] = useState<Partial<FoodItem> | null>(null);
   const [isDeleting, setIsDeleting] = useState<FoodItem | null>(null);
+  const [isHardDeleting, setIsHardDeleting] = useState<FoodItem | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [starDishIds, setStarDishIds] = useState<Set<string>>(new Set());
   const [lowPerformingIds, setLowPerformingIds] = useState<Set<string>>(new Set());
@@ -132,6 +133,8 @@ export const MenuManagement: React.FC = () => {
       description: '',
       fullDescription: '',
       price: 250,
+      fullPrice: 250,
+      halfPrice: undefined,
       compareAtPrice: 0,
       image: '/images/dishes/handi-paneer.jpg',
       isVeg: true,
@@ -147,7 +150,11 @@ export const MenuManagement: React.FC = () => {
   };
 
   const handleOpenEdit = (dish: FoodItem) => {
-    setEditingDish({ ...dish });
+    setEditingDish({
+      ...dish,
+      fullPrice: dish.fullPrice ?? dish.price,
+      halfPrice: dish.halfPrice,
+    });
     setIsEditModalOpen(true);
   };
 
@@ -167,16 +174,31 @@ export const MenuManagement: React.FC = () => {
 
   const handleSaveDish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDish || !editingDish.name || !editingDish.category || editingDish.price === undefined) {
-      error('Please complete all required dish attributes.');
+    const hasFull = editingDish?.fullPrice !== undefined && editingDish.fullPrice !== null && Number(editingDish.fullPrice) >= 0;
+    const hasHalf = editingDish?.halfPrice !== undefined && editingDish.halfPrice !== null && Number(editingDish.halfPrice) >= 0;
+    const resolvedPrice = hasFull
+      ? Number(editingDish!.fullPrice)
+      : hasHalf
+        ? Number(editingDish!.halfPrice)
+        : editingDish?.price;
+
+    if (!editingDish || !editingDish.name || !editingDish.category || (!hasFull && !hasHalf && resolvedPrice === undefined)) {
+      error('Please enter dish name, category, and at least one plate price (Full or Half).');
       return;
     }
+
+    const payload: Partial<FoodItem> = {
+      ...editingDish,
+      price: Number(resolvedPrice ?? 0),
+      fullPrice: hasFull ? Number(editingDish.fullPrice) : undefined,
+      halfPrice: hasHalf ? Number(editingDish.halfPrice) : undefined,
+    };
 
     try {
       setIsSubmitting(true);
       if (editingDish.id) {
         // Update
-        const res = await adminApi.updateDish(editingDish.id, editingDish);
+        const res = await adminApi.updateDish(editingDish.id, payload);
         if (res.success) {
           setDishes((prev) => prev.map((d) => (d.id === res.dish.id ? res.dish : d)));
           success(res.message);
@@ -184,7 +206,7 @@ export const MenuManagement: React.FC = () => {
         }
       } else {
         // Create
-        const res = await adminApi.createDish(editingDish);
+        const res = await adminApi.createDish(payload);
         if (res.success) {
           setDishes((prev) => [res.dish, ...prev]);
           setTotalDishes((prev) => prev + 1);
@@ -196,6 +218,24 @@ export const MenuManagement: React.FC = () => {
       error(err.message || 'Failed to save dish record.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmHardDelete = async () => {
+    if (!isHardDeleting) return;
+    try {
+      setIsSubmitting(true);
+      const res = await adminApi.deleteDish(isHardDeleting.id, true);
+      if (res.success) {
+        success(res.message || `"${isHardDeleting.name}" permanently removed.`);
+        setDishes((prev) => prev.filter((d) => d.id !== isHardDeleting.id));
+        setTotalDishes((prev) => Math.max(0, prev - 1));
+      }
+    } catch (err: any) {
+      error(err.message || 'Failed to permanently remove dish.');
+    } finally {
+      setIsSubmitting(false);
+      setIsHardDeleting(null);
     }
   };
 
@@ -472,9 +512,14 @@ export const MenuManagement: React.FC = () => {
                     {/* Price */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="font-serif font-bold text-warmwhite text-sm">
-                        ₹{dish.price}
+                        Full: ₹{dish.fullPrice ?? dish.price}
                       </div>
-                      {dish.compareAtPrice && dish.compareAtPrice > dish.price && (
+                      {dish.halfPrice !== undefined && dish.halfPrice !== null && (
+                        <div className="text-xs font-semibold text-gold">
+                          Half: ₹{dish.halfPrice}
+                        </div>
+                      )}
+                      {dish.compareAtPrice && dish.compareAtPrice > (dish.fullPrice ?? dish.price) && (
                         <div className="text-[10px] text-beige-muted line-through">
                           ₹{dish.compareAtPrice}
                         </div>
@@ -532,10 +577,17 @@ export const MenuManagement: React.FC = () => {
                         </button>
                         <button
                           onClick={() => setIsDeleting(dish)}
-                          className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500 text-beige hover:text-rose-400 transition-colors"
+                          className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500 text-beige hover:text-rose-400 transition-colors cursor-pointer"
                           title="Archive or Delete"
                         >
                           <Trash2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => setIsHardDeleting(dish)}
+                          className="px-2 py-1 rounded-lg bg-rose-950/60 border border-rose-500/40 hover:bg-rose-900/60 text-rose-300 text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                          title="Hard Remove (Permanent Delete)"
+                        >
+                          Hard Remove
                         </button>
                       </div>
                     </td>
@@ -632,19 +684,46 @@ export const MenuManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Price, Compare Price & Display Order */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Price (Full & Half Plate), Compare Price & Display Order */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
-                  <label className="block text-beige mb-1 font-medium">Selling Price (INR ₹) *</label>
+                  <label className="block text-beige mb-1 font-medium">Full Plate Price (₹)</label>
                   <input
                     type="number"
-                    required
                     min="0"
-                    placeholder="325"
-                    value={editingDish.price || ''}
-                    onChange={(e) => setEditingDish({ ...editingDish, price: Number(e.target.value) })}
+                    placeholder="250"
+                    value={editingDish.fullPrice ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      setEditingDish({
+                        ...editingDish,
+                        fullPrice: val,
+                        price: val ?? editingDish.halfPrice ?? 0,
+                      });
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
                   />
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">At least Full or Half required</span>
+                </div>
+
+                <div>
+                  <label className="block text-beige mb-1 font-medium">Half Plate Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="140"
+                    value={editingDish.halfPrice ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      setEditingDish({
+                        ...editingDish,
+                        halfPrice: val,
+                        price: editingDish.fullPrice ?? val ?? 0,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                  />
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional if Full Plate is set</span>
                 </div>
 
                 <div>
@@ -828,6 +907,18 @@ export const MenuManagement: React.FC = () => {
         isLoading={isSubmitting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setIsDeleting(null)}
+      />
+
+      {/* Hard Remove (Permanent Delete) Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(isHardDeleting)}
+        title="Hard Remove Dish Permanently"
+        message={`This will permanently delete "${isHardDeleting?.name}" from the database even if it has historical orders or is archived. This action cannot be undone.`}
+        confirmLabel="Hard Remove"
+        isDestructive={true}
+        isLoading={isSubmitting}
+        onConfirm={handleConfirmHardDelete}
+        onCancel={() => setIsHardDeleting(null)}
       />
     </div>
   );
