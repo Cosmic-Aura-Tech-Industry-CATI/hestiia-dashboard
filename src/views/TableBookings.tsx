@@ -129,7 +129,7 @@ export const TableBookings: React.FC = () => {
 
   useAutoRefresh(() => {
     fetchBookings(page, true);
-  }, 10000);
+  }, 20000);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();

@@ -211,26 +211,33 @@ export const LoyaltyManagement: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
                 {stats.topLoyalMembers.map((member, idx) => {
                   const tStyle = TIER_STYLES[member.tier] || TIER_STYLES.bronze;
+                  const memberKey =
+                    member.id ||
+                    member._id ||
+                    (member.phone ? `${member.phone}-${idx}` : `top-member-${idx}`);
+                  const lookupTarget = member.phone || member.id || member._id || '';
                   return (
                     <button
-                      key={member.phone + idx}
+                      key={memberKey}
                       onClick={() => {
-                        setSearchInput(member.phone);
-                        lookupCustomer(member.phone);
+                        if (lookupTarget) {
+                          setSearchInput(lookupTarget);
+                          lookupCustomer(lookupTarget);
+                        }
                       }}
                       className="text-left p-3.5 rounded-xl bg-charcoal border border-charcoal-border hover:border-gold/50 transition-colors space-y-1.5"
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold text-warmwhite truncate">
-                          {member.customerName || member.phone}
+                          {member.customerName || member.phone || 'Loyal Guest'}
                         </span>
                         <span className={`px-2 py-0.5 text-[10px] rounded-full border ${tStyle.cls}`}>
                           {tStyle.label}
                         </span>
                       </div>
-                      <div className="text-[11px] text-beige-muted">{member.phone}</div>
+                      <div className="text-[11px] text-beige-muted">{member.phone || '—'}</div>
                       <div className="text-xs text-gold font-semibold">
-                        {member.currentPoints.toLocaleString('en-IN')} pts available
+                        {(member.currentPoints ?? 0).toLocaleString('en-IN')} pts available
                       </div>
                     </button>
                   );

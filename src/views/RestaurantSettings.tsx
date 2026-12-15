@@ -17,6 +17,7 @@ export const RestaurantSettings: React.FC = () => {
   const [storageStats, setStorageStats] = useState<UploadStorageStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSyncingToggle, setIsSyncingToggle] = useState(false);
 
   const { success, error } = useToast();
 
@@ -31,21 +32,12 @@ export const RestaurantSettings: React.FC = () => {
     ])
       .then(([settingsRes, statsRes]) => {
         if (settingsRes.success) {
-          let merged = { ...settingsRes.settings };
-          // Merge local fallback if deployed backend doesn't return scheduledClosure fields yet
-          try {
-            const localClosure = localStorage.getItem('hestiia_scheduled_closure');
-            if (localClosure && merged.scheduledClosureEnabled === undefined) {
-              const parsed = JSON.parse(localClosure);
-              merged = {
-                ...merged,
-                scheduledClosureEnabled: Boolean(parsed.scheduledClosureEnabled),
-                scheduledClosureDate: parsed.scheduledClosureDate || '',
-                scheduledClosureReason: parsed.scheduledClosureReason || '',
-              };
-            }
-          } catch {}
-          setSettings(merged);
+          setSettings({
+            ...settingsRes.settings,
+            scheduledClosureEnabled: Boolean(settingsRes.settings.scheduledClosureEnabled),
+            scheduledClosureDate: settingsRes.settings.scheduledClosureDate || '',
+            scheduledClosureReason: settingsRes.settings.scheduledClosureReason || '',
+          });
         }
         if (statsRes?.success) setStorageStats(statsRes);
       })
@@ -53,13 +45,26 @@ export const RestaurantSettings: React.FC = () => {
       .finally(() => setIsLoading(false));
   }, [isStaff]);
 
+  const formatDateInTz = (date: Date, timeZone = settings?.timezone || 'Asia/Kolkata') => {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date);
+    } catch {
+      return new Intl.DateTimeFormat('en-CA').format(date);
+    }
+  };
+
+  const todayIso = formatDateInTz(new Date());
+
   const getFutureDateIso = (daysAhead: number) => {
     const d = new Date();
     d.setDate(d.getDate() + daysAhead);
-    return d.toISOString().split('T')[0];
+    return formatDateInTz(d);
   };
-
-  const todayIso = new Intl.DateTimeFormat('en-CA').format(new Date());
 
   const getDaysUntilClosure = (dateStr?: string) => {
     if (!dateStr) return null;
@@ -69,33 +74,58 @@ export const RestaurantSettings: React.FC = () => {
     return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   };
 
+  const persistAvailabilityPatch = async (
+    patch: Partial<ISettings>,
+    toastMessage?: string
+  ) => {
+    if (!settings) return;
+    const prevSettings = settings;
+    const optimistic = { ...settings, ...patch };
+    setSettings(optimistic);
+
+    try {
+      setIsSyncingToggle(true);
+      const res = await adminApi.updateSettings(optimistic);
+      if (res.success) {
+        const merged = {
+          ...res.settings,
+          scheduledClosureEnabled: Boolean(
+            res.settings.scheduledClosureEnabled ?? optimistic.scheduledClosureEnabled
+          ),
+          scheduledClosureDate:
+            res.settings.scheduledClosureDate ?? optimistic.scheduledClosureDate ?? '',
+          scheduledClosureReason:
+            res.settings.scheduledClosureReason ?? optimistic.scheduledClosureReason ?? '',
+        };
+        setSettings(merged);
+        window.dispatchEvent(new CustomEvent('hestiia:settings-updated', { detail: merged }));
+        success(toastMessage || 'Availability setting saved.');
+      }
+    } catch (err: any) {
+      setSettings(prevSettings);
+      error(err.message || 'Failed to update availability setting.');
+    } finally {
+      setIsSyncingToggle(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settings) return;
 
     try {
       setIsSaving(true);
-      try {
-        localStorage.setItem(
-          'hestiia_scheduled_closure',
-          JSON.stringify({
-            scheduledClosureEnabled: Boolean(settings.scheduledClosureEnabled),
-            scheduledClosureDate: settings.scheduledClosureDate || '',
-            scheduledClosureReason: settings.scheduledClosureReason || '',
-          })
-        );
-      } catch {}
-
       const res = await adminApi.updateSettings(settings);
       if (res.success) {
         const merged = {
           ...res.settings,
-          scheduledClosureEnabled:
-            res.settings.scheduledClosureEnabled ?? settings.scheduledClosureEnabled,
+          scheduledClosureEnabled: Boolean(
+            res.settings.scheduledClosureEnabled ?? settings.scheduledClosureEnabled
+          ),
           scheduledClosureDate:
-            res.settings.scheduledClosureDate ?? settings.scheduledClosureDate,
+            res.settings.scheduledClosureDate ?? settings.scheduledClosureDate ?? '',
           scheduledClosureReason:
-            res.settings.scheduledClosureReason ?? settings.scheduledClosureReason,
+            res.settings.scheduledClosureReason ?? settings.scheduledClosureReason ?? '',
         };
         setSettings(merged);
         window.dispatchEvent(new CustomEvent('hestiia:settings-updated', { detail: merged }));
@@ -140,10 +170,17 @@ export const RestaurantSettings: React.FC = () => {
       <form onSubmit={handleSave} className="space-y-6">
         {/* Master Toggles: Live Order Acceptance & Table Booking */}
         <div className="p-6 rounded-3xl bg-charcoal-card border border-gold/40 shadow-xl space-y-4">
-          <h2 className="font-serif text-lg font-semibold text-warmwhite flex items-center space-x-2">
-            <Store className="w-5 h-5 text-gold" />
-            <span>Master Service Availability Controls</span>
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-serif text-lg font-semibold text-warmwhite flex items-center space-x-2">
+              <Store className="w-5 h-5 text-gold" />
+              <span>Master Service Availability Controls</span>
+            </h2>
+            {isSyncingToggle && (
+              <span className="text-[11px] font-medium text-gold animate-pulse">
+                Saving changes...
+              </span>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="p-4 rounded-2xl bg-charcoal border border-charcoal-border flex items-center justify-between">
@@ -154,8 +191,15 @@ export const RestaurantSettings: React.FC = () => {
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={isSyncingToggle}
                   checked={settings.orderAcceptanceEnabled}
-                  onChange={(e) => setSettings({ ...settings, orderAcceptanceEnabled: e.target.checked })}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    persistAvailabilityPatch(
+                      { orderAcceptanceEnabled: checked },
+                      checked ? 'Online order acceptance enabled.' : 'Online order acceptance paused.'
+                    );
+                  }}
                   className="sr-only peer"
                 />
                 <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
@@ -170,8 +214,15 @@ export const RestaurantSettings: React.FC = () => {
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={isSyncingToggle}
                   checked={settings.tableReservationEnabled}
-                  onChange={(e) => setSettings({ ...settings, tableReservationEnabled: e.target.checked })}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    persistAvailabilityPatch(
+                      { tableReservationEnabled: checked },
+                      checked ? 'Table booking module enabled.' : 'Table booking module paused.'
+                    );
+                  }}
                   className="sr-only peer"
                 />
                 <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
@@ -189,24 +240,31 @@ export const RestaurantSettings: React.FC = () => {
                     Scheduled Restaurant Closure Date
                   </span>
                   <span className="text-[11px] text-beige">
-                    Set an accurate date to close the restaurant (e.g. after 10 days for holiday or maintenance)
+                    Set an accurate date to close the restaurant (e.g. today or after 10 days for holiday or maintenance)
                   </span>
                 </div>
               </div>
               <label className="relative inline-flex items-center cursor-pointer shrink-0">
                 <input
                   type="checkbox"
+                  disabled={isSyncingToggle}
                   checked={Boolean(settings.scheduledClosureEnabled)}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      scheduledClosureEnabled: e.target.checked,
-                      scheduledClosureDate:
-                        e.target.checked && !settings.scheduledClosureDate
-                          ? getFutureDateIso(10)
-                          : settings.scheduledClosureDate,
-                    })
-                  }
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    const nextDate =
+                      checked && !settings.scheduledClosureDate
+                        ? todayIso
+                        : settings.scheduledClosureDate || '';
+                    persistAvailabilityPatch(
+                      {
+                        scheduledClosureEnabled: checked,
+                        scheduledClosureDate: nextDate,
+                      },
+                      checked
+                        ? `Restaurant closure scheduled for ${nextDate}.`
+                        : 'Scheduled restaurant closure turned off.'
+                    );
+                  }}
                   className="sr-only peer"
                 />
                 <div className="w-11 h-6 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
@@ -222,49 +280,76 @@ export const RestaurantSettings: React.FC = () => {
                   <input
                     type="date"
                     min={todayIso}
+                    disabled={isSyncingToggle}
                     value={settings.scheduledClosureDate || ''}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        scheduledClosureDate: e.target.value,
-                        scheduledClosureEnabled: Boolean(e.target.value),
-                      })
-                    }
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      persistAvailabilityPatch(
+                        {
+                          scheduledClosureDate: nextDate,
+                          scheduledClosureEnabled: Boolean(nextDate),
+                        },
+                        nextDate
+                          ? `Restaurant closure scheduled for ${nextDate}.`
+                          : 'Scheduled restaurant closure cleared.'
+                      );
+                    }}
                     className="px-3 py-2 rounded-xl bg-charcoal-950 border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
                   />
-                  {[7, 10, 15, 30].map((days) => (
+                  {[
+                    { days: 0, label: 'Close Today' },
+                    { days: 7, label: '+7 Days' },
+                    { days: 10, label: '+10 Days' },
+                    { days: 15, label: '+15 Days' },
+                    { days: 30, label: '+30 Days' },
+                  ].map(({ days, label }) => {
+                    const targetDate = getFutureDateIso(days);
+                    const isSelected =
+                      Boolean(settings.scheduledClosureEnabled) &&
+                      settings.scheduledClosureDate === targetDate;
+                    return (
+                      <button
+                        key={days}
+                        type="button"
+                        disabled={isSyncingToggle}
+                        onClick={() =>
+                          persistAvailabilityPatch(
+                            {
+                              scheduledClosureEnabled: true,
+                              scheduledClosureDate: targetDate,
+                            },
+                            days === 0
+                              ? `Restaurant closed for today (${targetDate}).`
+                              : `Restaurant closure scheduled for ${targetDate}.`
+                          )
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                          isSelected
+                            ? days === 0
+                              ? 'bg-rose-500/20 border-rose-400 text-rose-300'
+                              : 'bg-amber-500/20 border-amber-400 text-amber-300'
+                            : 'bg-charcoal-card border-charcoal-border text-beige hover:border-gold/50 hover:text-warmwhite'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  {(settings.scheduledClosureDate || settings.scheduledClosureEnabled) && (
                     <button
-                      key={days}
                       type="button"
+                      disabled={isSyncingToggle}
                       onClick={() =>
-                        setSettings({
-                          ...settings,
-                          scheduledClosureEnabled: true,
-                          scheduledClosureDate: getFutureDateIso(days),
-                        })
+                        persistAvailabilityPatch(
+                          {
+                            scheduledClosureEnabled: false,
+                            scheduledClosureDate: '',
+                            scheduledClosureReason: '',
+                          },
+                          'Scheduled restaurant closure cleared.'
+                        )
                       }
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
-                        settings.scheduledClosureEnabled &&
-                        settings.scheduledClosureDate === getFutureDateIso(days)
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                          : 'bg-charcoal-card border-charcoal-border text-beige hover:border-gold/50 hover:text-warmwhite'
-                      }`}
-                    >
-                      +{days} Days
-                    </button>
-                  ))}
-                  {settings.scheduledClosureDate && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSettings({
-                          ...settings,
-                          scheduledClosureEnabled: false,
-                          scheduledClosureDate: '',
-                          scheduledClosureReason: '',
-                        })
-                      }
-                      className="px-2.5 py-1.5 rounded-lg border border-charcoal-border text-[11px] text-beige-muted hover:text-rose-400 hover:border-rose-400/50 transition-colors"
+                      className="px-2.5 py-1.5 rounded-lg border border-charcoal-border text-[11px] text-beige-muted hover:text-rose-400 hover:border-rose-400/50 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       Clear
                     </button>

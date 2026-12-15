@@ -20,7 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
-import { getCachedAuthUser, isStaffRole } from '../services/apiClient';
+import { getCachedAuthUser, invalidateApiCache, isStaffRole } from '../services/apiClient';
 import {
   AdminUser,
   DeliveryAssignment,
@@ -151,8 +151,10 @@ export const DeliveryManagement: React.FC = () => {
   }, [statusFilter]);
 
   useEffect(() => {
-    fetchZones();
-  }, [fetchZones]);
+    if (activeTab === 'zones' && !isStaff && zones.length === 0) {
+      fetchZones();
+    }
+  }, [activeTab, isStaff, zones.length, fetchZones]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -258,9 +260,7 @@ export const DeliveryManagement: React.FC = () => {
     return [] as Order[];
   }, []);
 
-  useEffect(() => {
-    fetchDeliveryOrders();
-  }, [fetchDeliveryOrders]);
+  // Delivery orders are fetched lazily when opening the Assign Rider modal
 
   const handleOpenAssign = async (existing?: DeliveryAssignment, preselectedRider?: DeliveryRider) => {
     setSelectedRiderId(preselectedRider?.id || '');
@@ -418,8 +418,10 @@ export const DeliveryManagement: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                invalidateApiCache('/delivery');
                 fetchDeliveries(true, page);
                 fetchRiders();
+                if (activeTab === 'zones' && !isStaff) fetchZones();
               }}
               disabled={isRefreshing}
               className="p-2.5 rounded-xl bg-charcoal border border-charcoal-border text-beige hover:text-gold hover:border-gold/40 transition-colors cursor-pointer"
