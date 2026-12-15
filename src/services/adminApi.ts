@@ -46,6 +46,7 @@ import {
   CustomerStatsSummary,
   DeliveryTrackingStatus,
   DeliveryZone,
+  DeliveryRider,
   DeliveryAssignment,
   LoyaltyProfileResponse,
   LoyaltyStats,
@@ -1193,6 +1194,28 @@ export const adminApi = {
     return ApiClient.put<{ success: boolean; zones: DeliveryZone[]; message: string }>(
       '/delivery/zones',
       { zones }
+    );
+  },
+  getDeliveryRiders: async () => {
+    const res = await ApiClient.get<{ success: boolean; riders: DeliveryRider[] }>('/delivery/riders');
+    if (res.success && Array.isArray(res.riders)) {
+      res.riders = res.riders.map((r) => ({ ...r, id: r.id || r._id || '' }));
+    }
+    return res;
+  },
+  createDeliveryRider: async (payload: { name: string; phone: string; vehicleNumber?: string }) => {
+    const res = await ApiClient.post<{ success: boolean; rider: DeliveryRider; message: string }>(
+      '/delivery/riders',
+      payload
+    );
+    if (res.rider) {
+      res.rider = { ...res.rider, id: res.rider.id || res.rider._id || '' };
+    }
+    return res;
+  },
+  deleteDeliveryRider: async (id: string) => {
+    return ApiClient.delete<{ success: boolean; id: string; message: string }>(
+      `/delivery/riders/${encodeURIComponent(id)}`
     );
   },
 
