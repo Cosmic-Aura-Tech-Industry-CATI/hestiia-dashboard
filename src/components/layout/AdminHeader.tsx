@@ -81,7 +81,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
     };
   }, [fetchHeaderNotifications]);
 
-  useAutoRefresh(fetchHeaderNotifications, 10000, Boolean(user), true);
+  useAutoRefresh(fetchHeaderNotifications, 15000, Boolean(user), true);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -149,14 +149,38 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
         </button>
 
         <div className="hidden sm:flex items-center space-x-2">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              settings?.orderAcceptanceEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-            }`}
-          />
-          <span className="text-xs text-beige font-medium">
-            {settings?.orderAcceptanceEnabled ? 'Live & Accepting Orders' : 'Online Orders Paused'}
-          </span>
+          {(() => {
+            const todayIso = new Intl.DateTimeFormat('en-CA', {
+              timeZone: settings?.timezone || 'Asia/Kolkata',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(new Date());
+            const isClosedToday = Boolean(
+              settings?.scheduledClosureEnabled &&
+              settings?.scheduledClosureDate?.trim() === todayIso
+            );
+            return (
+              <>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isClosedToday
+                      ? 'bg-rose-500 animate-pulse'
+                      : settings?.orderAcceptanceEnabled
+                      ? 'bg-emerald-400 animate-pulse'
+                      : 'bg-amber-400'
+                  }`}
+                />
+                <span className={`text-xs font-medium ${isClosedToday ? 'text-rose-300' : 'text-beige'}`}>
+                  {isClosedToday
+                    ? 'Closed Today (Scheduled)'
+                    : settings?.orderAcceptanceEnabled
+                    ? 'Live & Accepting Orders'
+                    : 'Online Orders Paused'}
+                </span>
+              </>
+            );
+          })()}
           <span className="text-charcoal-border">|</span>
           <span className="text-xs text-beige-muted">
             {settings?.address || 'PAC Road, Shyam Nagar, Kanpur'}

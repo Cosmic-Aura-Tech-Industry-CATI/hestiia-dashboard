@@ -99,11 +99,13 @@ export const DashboardOverview: React.FC = () => {
     fetchOverview();
   }, []);
 
-  // 30s Live Auto-Refresh polling effect for Shift Management
+  // 30s visibility-aware Auto-Refresh polling effect for Shift Management
   useEffect(() => {
     if (!isLiveMode) return;
     const interval = setInterval(() => {
-      fetchOverview(true);
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchOverview(true);
+      }
     }, 30000);
     return () => clearInterval(interval);
   }, [isLiveMode]);

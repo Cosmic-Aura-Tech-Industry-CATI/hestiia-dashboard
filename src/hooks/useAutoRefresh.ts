@@ -13,6 +13,7 @@ export function useAutoRefresh(
   allowBackground = false
 ) {
   const savedCallback = useRef(callback);
+  const lastRunAtRef = useRef(0);
 
   useEffect(() => {
     savedCallback.current = callback;
@@ -21,9 +22,16 @@ export function useAutoRefresh(
   useEffect(() => {
     if (!enabled) return;
 
+    const runIfReady = (minGapMs = 2500) => {
+      const now = Date.now();
+      if (now - lastRunAtRef.current < minGapMs) return;
+      lastRunAtRef.current = now;
+      savedCallback.current();
+    };
+
     const tick = () => {
       if (allowBackground || typeof document === 'undefined' || document.visibilityState === 'visible') {
-        savedCallback.current();
+        runIfReady(Math.min(2500, Math.floor(intervalMs / 2)));
       }
     };
 
@@ -31,7 +39,7 @@ export function useAutoRefresh(
 
     const handleVisibilityOrFocus = () => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        savedCallback.current();
+        runIfReady(2500);
       }
     };
 

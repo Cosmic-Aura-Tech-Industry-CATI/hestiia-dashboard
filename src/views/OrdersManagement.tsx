@@ -122,11 +122,13 @@ export const OrdersManagement: React.FC = () => {
     fetchOrders();
   }, [orderStatus, paymentStatus, fulfillmentType, page, viewMode]);
 
-  // Real-time visibility-aware auto-refresh every 10 seconds
+  // Real-time visibility-aware auto-refresh every 20 seconds
   useAutoRefresh(() => {
     fetchOrders(true);
-    fetchLiveKitchenCount();
-  }, 10000);
+    if (viewMode === 'kds') {
+      fetchLiveKitchenCount();
+    }
+  }, 20000);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
