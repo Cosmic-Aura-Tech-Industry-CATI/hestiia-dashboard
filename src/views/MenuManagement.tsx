@@ -429,7 +429,6 @@ export const MenuManagement: React.FC = () => {
             <table className="w-full min-w-[820px] text-left text-xs">
               <thead className="sticky top-0 z-10 bg-charcoal">
                 <tr className="border-b border-charcoal-border bg-charcoal/95 backdrop-blur-sm text-beige-muted uppercase tracking-wider text-[10px]">
-                  <th className="py-3.5 px-3 font-semibold text-center w-12">Seq #</th>
                   <th className="py-3.5 px-4 font-semibold">Dish & Culinary Identity</th>
                   <th className="py-3.5 px-4 font-semibold">Category</th>
                   <th className="py-3.5 px-4 font-semibold">Price (INR)</th>
@@ -440,11 +439,6 @@ export const MenuManagement: React.FC = () => {
               <tbody className="divide-y divide-charcoal-border/60">
                 {displayedDishes.map((dish) => (
                   <tr key={dish.id} className="hover:bg-charcoal/40 transition-colors">
-                    {/* Display Order */}
-                    <td className="py-3.5 px-3 text-center font-mono text-gold/80 text-xs font-bold">
-                      #{dish.displayOrder ?? 0}
-                    </td>
-
                     {/* Dish Name & Thumbnail */}
                     <td className="py-3.5 px-4">
                       <div className="flex items-center space-x-3">
@@ -729,32 +723,17 @@ export const MenuManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Compare Price & Display Order */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Original Strikethrough Price (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="360"
-                    value={editingDish.compareAtPrice || ''}
-                    onChange={(e) => setEditingDish({ ...editingDish, compareAtPrice: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Display Sequence Order (#)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="1"
-                    value={editingDish.displayOrder ?? 0}
-                    onChange={(e) => setEditingDish({ ...editingDish, displayOrder: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                  <span className="text-[10px] text-beige-muted mt-0.5 block">1 = Appears first on digital menu</span>
-                </div>
+              {/* Compare Price */}
+              <div>
+                <label className="block text-beige mb-1 font-medium">Original Strikethrough Price (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="360"
+                  value={editingDish.compareAtPrice || ''}
+                  onChange={(e) => setEditingDish({ ...editingDish, compareAtPrice: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                />
               </div>
 
               {/* Dietary Type */}
