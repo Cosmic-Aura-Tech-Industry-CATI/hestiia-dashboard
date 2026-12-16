@@ -1228,7 +1228,12 @@ export const adminApi = {
       `/loyalty/customer/${encodeURIComponent(idOrPhone.trim())}`
     );
   },
-  adjustLoyaltyPoints: async (payload: { phone: string; points: number; reason: string }) => {
+  adjustLoyaltyPoints: async (payload: {
+    phone: string;
+    points: number;
+    reason: string;
+    customerName?: string;
+  }) => {
     return ApiClient.post<{
       success: boolean;
       phone: string;

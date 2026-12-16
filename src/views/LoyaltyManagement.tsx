@@ -41,6 +41,7 @@ export const LoyaltyManagement: React.FC = () => {
 
   // Manual Adjustment Modal (SUPERADMIN / MANAGER only)
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [adjustCustomerName, setAdjustCustomerName] = useState('');
   const [adjustPhone, setAdjustPhone] = useState('');
   const [adjustPoints, setAdjustPoints] = useState<string>('100');
   const [adjustReason, setAdjustReason] = useState('');
@@ -79,9 +80,47 @@ export const LoyaltyManagement: React.FC = () => {
     if (!clean) return;
     setLookupLoading(true);
     try {
-      const res = await adminApi.getCustomerLoyaltyProfile(clean);
-      setProfile(res);
-      setAdjustPhone(res.account?.phone || clean);
+      let res: LoyaltyProfileResponse | null = null;
+      let matchedCustomerName = '';
+
+      const isPhoneLike = /^[\d+\-\s()]{7,}$/.test(clean);
+      try {
+        res = await adminApi.getCustomerLoyaltyProfile(clean);
+      } catch (primaryErr: any) {
+        if (!isPhoneLike && !isStaff) {
+          const custRes = await adminApi.getCustomers({ search: clean, limit: 1 }).catch(() => null);
+          const matched = custRes?.customers?.[0];
+          if (matched?.phone) {
+            matchedCustomerName = matched.name || '';
+            res = await adminApi.getCustomerLoyaltyProfile(matched.phone);
+          } else {
+            throw primaryErr;
+          }
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      if (res && res.account) {
+        if ((!res.account.customerName || res.account.customerName === 'Valued Guest') && !matchedCustomerName && !isStaff) {
+          const custRes = await adminApi.getCustomers({ search: res.account.phone, limit: 1 }).catch(() => null);
+          const matched = custRes?.customers?.[0];
+          if (matched?.name) matchedCustomerName = matched.name;
+        }
+        if (matchedCustomerName && (!res.account.customerName || res.account.customerName === 'Valued Guest')) {
+          res = {
+            ...res,
+            account: { ...res.account, customerName: matchedCustomerName },
+          };
+        }
+        setProfile(res);
+        setAdjustPhone(res.account.phone || clean);
+        setAdjustCustomerName(
+          res.account.customerName && res.account.customerName !== 'Valued Guest'
+            ? res.account.customerName
+            : ''
+        );
+      }
     } catch (err: any) {
       toast(err?.message || 'Customer loyalty profile not found.', 'error', 'Lookup failed');
       setProfile(null);
@@ -109,6 +148,7 @@ export const LoyaltyManagement: React.FC = () => {
         phone: adjustPhone.trim(),
         points: pts,
         reason: adjustReason.trim(),
+        customerName: adjustCustomerName.trim() || undefined,
       });
       toast(
         `Balance updated to ${res.newBalance} pts (${res.tier.toUpperCase()}).`,
@@ -138,6 +178,11 @@ export const LoyaltyManagement: React.FC = () => {
             <button
               onClick={() => {
                 setAdjustPhone(profile?.account?.phone || '');
+                setAdjustCustomerName(
+                  profile?.account?.customerName && profile.account.customerName !== 'Valued Guest'
+                    ? profile.account.customerName
+                    : ''
+                );
                 setAdjustOpen(true);
               }}
               className="inline-flex items-center space-x-2 px-4 py-2.5 bg-gold hover:bg-gold-light text-charcoal font-semibold text-sm rounded-xl transition-colors shadow-lg shadow-gold/10"
@@ -254,17 +299,17 @@ export const LoyaltyManagement: React.FC = () => {
           <div>
             <h3 className="font-serif text-lg font-semibold text-warmwhite">Customer Loyalty Lookup</h3>
             <p className="text-xs text-beige-muted">
-              Search by customer phone number or ID to inspect balance, tier perks, and point transactions.
+              Search by customer name, phone number, or ID to inspect balance, tier perks, and point transactions.
             </p>
           </div>
           <form onSubmit={handleLookupSubmit} className="flex gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-64">
+            <div className="relative flex-1 sm:w-72">
               <Search className="w-4 h-4 text-beige-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Enter phone number..."
+                placeholder="Enter name or phone number..."
                 className="w-full pl-9 pr-3 py-2 bg-charcoal border border-charcoal-border rounded-xl text-sm text-warmwhite focus:outline-none focus:border-gold"
               />
             </div>
@@ -328,6 +373,11 @@ export const LoyaltyManagement: React.FC = () => {
                   <button
                     onClick={() => {
                       setAdjustPhone(profile.account.phone);
+                      setAdjustCustomerName(
+                        profile.account.customerName && profile.account.customerName !== 'Valued Guest'
+                          ? profile.account.customerName
+                          : ''
+                      );
                       setAdjustOpen(true);
                     }}
                     className="mt-2 text-xs text-gold hover:underline text-left"
@@ -404,6 +454,17 @@ export const LoyaltyManagement: React.FC = () => {
             </div>
 
             <form onSubmit={handleAdjustSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-beige-muted mb-1">Customer Name (Optional)</label>
+                <input
+                  type="text"
+                  value={adjustCustomerName}
+                  onChange={(e) => setAdjustCustomerName(e.target.value)}
+                  placeholder="e.g. Rahul Sharma"
+                  className="w-full px-3.5 py-2.5 bg-charcoal border border-charcoal-border rounded-xl text-sm text-warmwhite focus:outline-none focus:border-gold"
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-beige-muted mb-1">Customer Phone *</label>
                 <input

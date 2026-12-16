@@ -136,7 +136,7 @@ export const MenuManagement: React.FC = () => {
       fullPrice: 250,
       halfPrice: undefined,
       compareAtPrice: 0,
-      image: '/images/dishes/handi-paneer.jpg',
+      image: '',
       isVeg: true,
       isSignature: false,
       spiceLevel: 2,

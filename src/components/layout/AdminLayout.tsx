@@ -20,7 +20,6 @@ const STAFF_RESTRICTED_PREFIXES = [
   '/admin/categories',
   '/admin/customers',
   '/admin/tax',
-  '/admin/website-content',
   '/admin/promotions',
   '/admin/gallery',
   '/admin/reviews',

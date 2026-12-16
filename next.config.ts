@@ -76,11 +76,6 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
       {
-        source: "/website-content",
-        destination: "/admin/website-content",
-        permanent: false,
-      },
-      {
         source: "/promotions",
         destination: "/admin/promotions",
         permanent: false,
