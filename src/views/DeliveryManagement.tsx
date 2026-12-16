@@ -10,7 +10,6 @@ import {
   Edit2,
   X,
   Phone,
-  MapPin,
   Clock,
   CheckCircle2,
   ShieldCheck,
@@ -26,7 +25,6 @@ import {
   DeliveryAssignment,
   DeliveryRider,
   DeliveryTrackingStatus,
-  DeliveryZone,
   Order,
 } from '../types';
 import { PageHeader } from '../components/common/PageHeader';
@@ -34,7 +32,7 @@ import { LoadingState } from '../components/common/LoadingState';
 import { EmptyState } from '../components/common/EmptyState';
 import { useToast } from '../components/common/ToastContext';
 
-type DeliveryTab = 'dispatches' | 'riders' | 'zones';
+type DeliveryTab = 'dispatches' | 'riders';
 
 function getTrackingBadge(status: DeliveryTrackingStatus) {
   if (status === 'delivered') return 'bg-emerald-950/60 text-emerald-300 border-emerald-600/40';
@@ -92,14 +90,6 @@ export const DeliveryManagement: React.FC = () => {
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [updatingOrder, setUpdatingOrder] = useState<string | null>(null);
 
-  // Zones State
-  const [zones, setZones] = useState<DeliveryZone[]>([]);
-  const [isLoadingZones, setIsLoadingZones] = useState(false);
-  const [isZoneModalOpen, setIsZoneModalOpen] = useState(false);
-  const [editingZone, setEditingZone] = useState<DeliveryZone | null>(null);
-  const [pincodesInput, setPincodesInput] = useState('');
-  const [isSavingZones, setIsSavingZones] = useState(false);
-
   const fetchDeliveries = useCallback(
     async (silent = false, targetPage = page) => {
       if (!silent) setIsLoading(true);
@@ -129,32 +119,11 @@ export const DeliveryManagement: React.FC = () => {
     [statusFilter, searchQuery, page]
   );
 
-  const fetchZones = useCallback(async () => {
-    try {
-      setIsLoadingZones(true);
-      const res = await adminApi.getDeliveryZones();
-      if (res.success) {
-        setZones(res.zones || []);
-      }
-    } catch (err: any) {
-      error(err.message || 'Failed to load delivery zones.');
-    } finally {
-      setIsLoadingZones(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   useEffect(() => {
     setPage(1);
     fetchDeliveries(false, 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter]);
-
-  useEffect(() => {
-    if (activeTab === 'zones' && !isStaff && zones.length === 0) {
-      fetchZones();
-    }
-  }, [activeTab, isStaff, zones.length, fetchZones]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -346,73 +315,11 @@ export const DeliveryManagement: React.FC = () => {
     }
   };
 
-  // Zone handlers
-  const handleOpenCreateZone = () => {
-    setEditingZone({
-      id: 'zone_' + Date.now(),
-      name: '',
-      pincodes: [],
-      minOrderValue: 299,
-      deliveryFee: 40,
-      estimatedMinutes: 35,
-      isActive: true,
-    });
-    setPincodesInput('');
-    setIsZoneModalOpen(true);
-  };
-
-  const handleOpenEditZone = (zone: DeliveryZone) => {
-    setEditingZone({ ...zone });
-    setPincodesInput(zone.pincodes.join(', '));
-    setIsZoneModalOpen(true);
-  };
-
-  const handleSaveZone = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingZone || !editingZone.name.trim()) {
-      error('Zone name is required.');
-      return;
-    }
-
-    const parsedPincodes = pincodesInput
-      .split(',')
-      .map((p) => p.trim())
-      .filter(Boolean);
-
-    const updatedZone: DeliveryZone = {
-      ...editingZone,
-      name: editingZone.name.trim(),
-      pincodes: parsedPincodes,
-      minOrderValue: Number(editingZone.minOrderValue) || 0,
-      deliveryFee: Number(editingZone.deliveryFee) || 0,
-      estimatedMinutes: Number(editingZone.estimatedMinutes) || 30,
-    };
-
-    const exists = zones.some((z) => z.id === updatedZone.id);
-    const nextZones = exists
-      ? zones.map((z) => (z.id === updatedZone.id ? updatedZone : z))
-      : [...zones, updatedZone];
-
-    try {
-      setIsSavingZones(true);
-      const res = await adminApi.updateDeliveryZones(nextZones);
-      if (res.success) {
-        setZones(res.zones || nextZones);
-        setIsZoneModalOpen(false);
-        success(res.message || 'Delivery zones updated.');
-      }
-    } catch (err: any) {
-      error(err.message || 'Failed to update delivery zones.');
-    } finally {
-      setIsSavingZones(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Delivery Dispatch & Zones"
-        subtitle="Assign delivery riders, verify customer handoff OTPs, and configure serviceable pincode zones"
+        title="Delivery Dispatch"
+        subtitle="Assign delivery riders and verify customer handoff OTPs"
         action={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -421,7 +328,6 @@ export const DeliveryManagement: React.FC = () => {
                 invalidateApiCache('/delivery');
                 fetchDeliveries(true, page);
                 fetchRiders();
-                if (activeTab === 'zones' && !isStaff) fetchZones();
               }}
               disabled={isRefreshing}
               className="p-2.5 rounded-xl bg-charcoal border border-charcoal-border text-beige hover:text-gold hover:border-gold/40 transition-colors cursor-pointer"
@@ -430,37 +336,24 @@ export const DeliveryManagement: React.FC = () => {
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-gold' : ''}`} />
             </button>
 
-            {activeTab === 'zones' && !isStaff ? (
+            {!isStaff && (
               <button
                 type="button"
-                onClick={handleOpenCreateZone}
-                className="px-4 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
+                onClick={() => setIsAddRiderOpen(true)}
+                className="px-4 py-2.5 rounded-xl bg-charcoal border border-gold/40 hover:bg-gold/15 text-gold font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>Add Zone</span>
+                <UserPlus className="w-4 h-4" />
+                <span>Add Rider</span>
               </button>
-            ) : (
-              <>
-                {!isStaff && (
-                  <button
-                    type="button"
-                    onClick={() => setIsAddRiderOpen(true)}
-                    className="px-4 py-2.5 rounded-xl bg-charcoal border border-gold/40 hover:bg-gold/15 text-gold font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>Add Rider</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleOpenAssign()}
-                  className="px-4 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Assign Rider</span>
-                </button>
-              </>
             )}
+            <button
+              type="button"
+              onClick={() => handleOpenAssign()}
+              className="px-4 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Assign Rider</span>
+            </button>
           </div>
         }
       />
@@ -492,21 +385,6 @@ export const DeliveryManagement: React.FC = () => {
           <UserPlus className="w-4 h-4" />
           <span>Saved Riders ({riders.length})</span>
         </button>
-
-        {!isStaff && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('zones')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center space-x-2 transition-all cursor-pointer ${
-              activeTab === 'zones'
-                ? 'bg-gold text-charcoal-950 shadow-md'
-                : 'bg-charcoal-card border border-charcoal-border text-beige hover:text-warmwhite'
-            }`}
-          >
-            <MapPin className="w-4 h-4" />
-            <span>Delivery Zones ({zones.length})</span>
-          </button>
-        )}
       </div>
 
       {/* TAB 1: LIVE DISPATCHES */}
@@ -815,72 +693,6 @@ export const DeliveryManagement: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: DELIVERY ZONES */}
-      {activeTab === 'zones' && !isStaff && (
-        <div className="space-y-4">
-          {isLoadingZones ? (
-            <LoadingState message="Loading delivery zones..." />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {zones.map((z) => (
-                <div
-                  key={z.id}
-                  className="p-5 rounded-3xl bg-charcoal-card border border-charcoal-border hover:border-gold/40 transition-all space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-serif text-lg font-bold text-warmwhite">{z.name}</h3>
-                      <span
-                        className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                          z.isActive
-                            ? 'bg-emerald-950/50 text-emerald-300 border-emerald-600/40'
-                            : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                        }`}
-                      >
-                        {z.isActive ? 'Active' : 'Paused'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditZone(z)}
-                      className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-gold text-beige hover:text-gold cursor-pointer"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {z.pincodes.map((pin) => (
-                      <span
-                        key={pin}
-                        className="px-2 py-0.5 rounded-lg bg-charcoal border border-charcoal-border text-gold font-mono text-[11px]"
-                      >
-                        {pin}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="pt-3 border-t border-charcoal-border/60 grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <span className="text-[10px] text-beige-muted block">Delivery Fee</span>
-                      <strong className="text-warmwhite">₹{z.deliveryFee}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-beige-muted block">Min Order</span>
-                      <strong className="text-warmwhite">₹{z.minOrderValue}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-beige-muted block">ETA</span>
-                      <strong className="text-gold">{z.estimatedMinutes} mins</strong>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* ASSIGN RIDER MODAL */}
       {isAssignOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/80 backdrop-blur-sm animate-fadeIn">
@@ -1139,102 +951,6 @@ export const DeliveryManagement: React.FC = () => {
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{isVerifyingOtp ? 'Verifying...' : 'Confirm Delivered'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* EDIT / CREATE ZONE MODAL */}
-      {isZoneModalOpen && editingZone && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="absolute inset-0" onClick={() => setIsZoneModalOpen(false)} />
-          <div className="relative w-full max-w-md bg-charcoal-card border border-gold/40 rounded-3xl p-6 shadow-2xl z-10 text-xs space-y-4">
-            <button
-              onClick={() => setIsZoneModalOpen(false)}
-              className="absolute top-5 right-5 text-beige hover:text-warmwhite cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <h2 className="font-serif text-xl font-bold text-warmwhite">Configure Delivery Zone</h2>
-            <form onSubmit={handleSaveZone} className="space-y-3">
-              <div>
-                <label className="block text-beige mb-1 font-medium">Zone Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={editingZone.name}
-                  onChange={(e) => setEditingZone({ ...editingZone, name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-beige mb-1 font-medium">Pincodes (Comma separated) *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="208013, 208001, 208011"
-                  value={pincodesInput}
-                  onChange={(e) => setPincodesInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-gold font-mono focus:border-gold focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Fee (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={editingZone.deliveryFee}
-                    onChange={(e) => setEditingZone({ ...editingZone, deliveryFee: Number(e.target.value) })}
-                    className="w-full px-2.5 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Min Order (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={editingZone.minOrderValue}
-                    onChange={(e) => setEditingZone({ ...editingZone, minOrderValue: Number(e.target.value) })}
-                    className="w-full px-2.5 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-beige mb-1 font-medium">ETA (mins)</label>
-                  <input
-                    type="number"
-                    min="5"
-                    value={editingZone.estimatedMinutes}
-                    onChange={(e) => setEditingZone({ ...editingZone, estimatedMinutes: Number(e.target.value) })}
-                    className="w-full px-2.5 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
-              </div>
-              <label className="flex items-center space-x-2 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={editingZone.isActive}
-                  onChange={(e) => setEditingZone({ ...editingZone, isActive: e.target.checked })}
-                  className="rounded bg-charcoal border-charcoal-border text-gold"
-                />
-                <span className="text-warmwhite">Zone Active for Checkout</span>
-              </label>
-              <div className="flex justify-end space-x-2 pt-3 border-t border-charcoal-border">
-                <button
-                  type="button"
-                  onClick={() => setIsZoneModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-charcoal-border text-beige cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingZones}
-                  className="px-5 py-2 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-                >
-                  {isSavingZones ? 'Saving...' : 'Save Zone'}
                 </button>
               </div>
             </form>
