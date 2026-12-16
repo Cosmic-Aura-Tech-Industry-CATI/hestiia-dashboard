@@ -36,7 +36,7 @@ export interface FoodItem {
   category: string;
   description: string;
   fullDescription: string;
-  price: number;
+  price?: number;
   fullPrice?: number;
   halfPrice?: number;
   compareAtPrice?: number;
