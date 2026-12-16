@@ -433,7 +433,6 @@ export const MenuManagement: React.FC = () => {
                   <th className="py-3.5 px-4 font-semibold">Dish & Culinary Identity</th>
                   <th className="py-3.5 px-4 font-semibold">Category</th>
                   <th className="py-3.5 px-4 font-semibold">Price (INR)</th>
-                  <th className="py-3.5 px-4 font-semibold">Spice / Prep</th>
                   <th className="py-3.5 px-4 font-semibold">Stock Availability</th>
                   <th className="py-3.5 px-4 font-semibold text-right">Actions</th>
                 </tr>
@@ -531,19 +530,6 @@ export const MenuManagement: React.FC = () => {
                           ₹{dish.compareAtPrice}
                         </div>
                       )}
-                    </td>
-
-                    {/* Spice / Prep */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="flex items-center space-x-1 text-gold text-xs">
-                        {[...Array(dish.spiceLevel || 1)].map((_, i) => (
-                          <Flame key={i} className="w-3.5 h-3.5 fill-gold text-gold" />
-                        ))}
-                      </div>
-                      <div className="text-[10px] text-beige-muted mt-0.5 flex items-center space-x-1">
-                        <Clock className="w-3 h-3" />
-                        <span>{dish.preparationTime}</span>
-                      </div>
                     </td>
 
                     {/* Availability Switch */}
@@ -771,43 +757,17 @@ export const MenuManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Dietary Type, Spice Level, Prep Time */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Dietary Type</label>
-                  <select
-                    value={editingDish.isVeg ? 'true' : 'false'}
-                    onChange={(e) => setEditingDish({ ...editingDish, isVeg: e.target.value === 'true' })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  >
-                    <option value="true">Pure Vegetarian (Green Dot)</option>
-                    <option value="false">Non-Vegetarian (Red Dot)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Spice Level</label>
-                  <select
-                    value={editingDish.spiceLevel || 2}
-                    onChange={(e) => setEditingDish({ ...editingDish, spiceLevel: Number(e.target.value) as 1 | 2 | 3 })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  >
-                    <option value="1">1 - Mild / Delicate</option>
-                    <option value="2">2 - Medium Indian Spiced</option>
-                    <option value="3">3 - Fiery & Spicy</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Prep Time</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 20 mins"
-                    value={editingDish.preparationTime || '20 mins'}
-                    onChange={(e) => setEditingDish({ ...editingDish, preparationTime: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
+              {/* Dietary Type */}
+              <div>
+                <label className="block text-beige mb-1 font-medium">Dietary Type</label>
+                <select
+                  value={editingDish.isVeg ? 'true' : 'false'}
+                  onChange={(e) => setEditingDish({ ...editingDish, isVeg: e.target.value === 'true' })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                >
+                  <option value="true">Pure Vegetarian (Green Dot)</option>
+                  <option value="false">Non-Vegetarian (Red Dot)</option>
+                </select>
               </div>
 
               {/* Image Uploader */}
