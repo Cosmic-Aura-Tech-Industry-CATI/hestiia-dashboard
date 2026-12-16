@@ -105,7 +105,7 @@ export const NewOrderModal: React.FC<NewOrderModalProps> = ({
         {
           dishId: dish.id,
           name: dish.name,
-          price: dish.price,
+          price: dish.price ?? dish.fullPrice ?? dish.halfPrice ?? 0,
           quantity: 1,
           image: dish.image,
         },

@@ -189,14 +189,6 @@ export const MenuManagement: React.FC = () => {
       editingDish.halfPrice !== null &&
       String(editingDish.halfPrice) !== '' &&
       Number(editingDish.halfPrice) >= 0;
-    const resolvedPrice = hasBase
-      ? Number(editingDish!.price)
-      : hasFull
-        ? Number(editingDish!.fullPrice)
-        : hasHalf
-          ? Number(editingDish!.halfPrice)
-          : 0;
-
     if (!editingDish || !editingDish.name || !editingDish.category) {
       error('Please enter dish name and category.');
       return;
@@ -204,7 +196,7 @@ export const MenuManagement: React.FC = () => {
 
     const payload: Partial<FoodItem> = {
       ...editingDish,
-      price: resolvedPrice,
+      price: hasBase ? Number(editingDish.price) : (null as any),
       fullPrice: hasFull ? Number(editingDish.fullPrice) : (null as any),
       halfPrice: hasHalf ? Number(editingDish.halfPrice) : (null as any),
     };
@@ -509,17 +501,18 @@ export const MenuManagement: React.FC = () => {
                           Half: ₹{dish.halfPrice}
                         </div>
                       )}
-                      {((dish.fullPrice === undefined || dish.fullPrice === null) &&
-                        (dish.halfPrice === undefined || dish.halfPrice === null)) ||
-                      (dish.price !== undefined &&
-                        dish.price !== null &&
-                        dish.price !== dish.fullPrice &&
-                        dish.price !== dish.halfPrice) ? (
+                      {dish.price !== undefined && dish.price !== null && (
                         <div className="text-xs font-medium text-beige">
-                          Price: ₹{dish.price ?? 0}
+                          Price: ₹{dish.price}
                         </div>
-                      ) : null}
-                      {dish.compareAtPrice && dish.compareAtPrice > (dish.fullPrice ?? dish.price) && (
+                      )}
+                      {(dish.fullPrice === undefined || dish.fullPrice === null) &&
+                        (dish.halfPrice === undefined || dish.halfPrice === null) &&
+                        (dish.price === undefined || dish.price === null) && (
+                          <div className="text-xs text-beige-muted">—</div>
+                        )}
+                      {dish.compareAtPrice &&
+                        dish.compareAtPrice > (dish.fullPrice ?? dish.price ?? dish.halfPrice ?? 0) && (
                         <div className="text-[10px] text-beige-muted line-through">
                           ₹{dish.compareAtPrice}
                         </div>
