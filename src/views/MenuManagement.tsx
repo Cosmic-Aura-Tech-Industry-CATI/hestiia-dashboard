@@ -53,7 +53,6 @@ export const MenuManagement: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingDish, setEditingDish] = useState<Partial<FoodItem> | null>(null);
   const [isDeleting, setIsDeleting] = useState<FoodItem | null>(null);
-  const [isHardDeleting, setIsHardDeleting] = useState<FoodItem | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [starDishIds, setStarDishIds] = useState<Set<string>>(new Set());
   const [lowPerformingIds, setLowPerformingIds] = useState<Set<string>>(new Set());
@@ -234,24 +233,6 @@ export const MenuManagement: React.FC = () => {
       error(err.message || 'Failed to save dish record.');
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const handleConfirmHardDelete = async () => {
-    if (!isHardDeleting) return;
-    try {
-      setIsSubmitting(true);
-      const res = await adminApi.deleteDish(isHardDeleting.id, true);
-      if (res.success) {
-        success(res.message || `"${isHardDeleting.name}" permanently removed.`);
-        setDishes((prev) => prev.filter((d) => d.id !== isHardDeleting.id));
-        setTotalDishes((prev) => Math.max(0, prev - 1));
-      }
-    } catch (err: any) {
-      error(err.message || 'Failed to permanently remove dish.');
-    } finally {
-      setIsSubmitting(false);
-      setIsHardDeleting(null);
     }
   };
 
@@ -444,10 +425,10 @@ export const MenuManagement: React.FC = () => {
         />
       ) : (
         <div className="bg-charcoal-card border border-charcoal-border rounded-3xl overflow-hidden shadow-lg">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-charcoal-border bg-charcoal/60 text-beige-muted uppercase tracking-wider text-[10px]">
+          <div className="overflow-x-auto overflow-y-auto max-h-[65vh]">
+            <table className="w-full min-w-[820px] text-left text-xs">
+              <thead className="sticky top-0 z-10 bg-charcoal">
+                <tr className="border-b border-charcoal-border bg-charcoal/95 backdrop-blur-sm text-beige-muted uppercase tracking-wider text-[10px]">
                   <th className="py-3.5 px-3 font-semibold text-center w-12">Seq #</th>
                   <th className="py-3.5 px-4 font-semibold">Dish & Culinary Identity</th>
                   <th className="py-3.5 px-4 font-semibold">Category</th>
@@ -606,13 +587,6 @@ export const MenuManagement: React.FC = () => {
                           title="Archive or Delete"
                         >
                           <Trash2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => setIsHardDeleting(dish)}
-                          className="px-2 py-1 rounded-lg bg-rose-950/60 border border-rose-500/40 hover:bg-rose-900/60 text-rose-300 text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                          title="Hard Remove (Permanent Delete)"
-                        >
-                          Hard Remove
                         </button>
                       </div>
                     </td>
@@ -952,18 +926,6 @@ export const MenuManagement: React.FC = () => {
         isLoading={isSubmitting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setIsDeleting(null)}
-      />
-
-      {/* Hard Remove (Permanent Delete) Confirmation Dialog */}
-      <ConfirmDialog
-        isOpen={Boolean(isHardDeleting)}
-        title="Hard Remove Dish Permanently"
-        message={`This will permanently delete "${isHardDeleting?.name}" from the database even if it has historical orders or is archived. This action cannot be undone.`}
-        confirmLabel="Hard Remove"
-        isDestructive={true}
-        isLoading={isSubmitting}
-        onConfirm={handleConfirmHardDelete}
-        onCancel={() => setIsHardDeleting(null)}
       />
     </div>
   );
