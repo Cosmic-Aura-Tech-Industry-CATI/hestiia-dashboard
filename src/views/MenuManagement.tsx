@@ -71,7 +71,7 @@ export const MenuManagement: React.FC = () => {
           setLowPerformingIds(lows);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const fetchMenuData = async (targetPage = page) => {
@@ -132,8 +132,8 @@ export const MenuManagement: React.FC = () => {
       category: categories[0]?.name || 'Main Course',
       description: '',
       fullDescription: '',
-      price: 250,
-      fullPrice: 250,
+      price: undefined,
+      fullPrice: undefined,
       halfPrice: undefined,
       compareAtPrice: 0,
       image: '',
@@ -152,7 +152,8 @@ export const MenuManagement: React.FC = () => {
   const handleOpenEdit = (dish: FoodItem) => {
     setEditingDish({
       ...dish,
-      fullPrice: dish.fullPrice ?? dish.price,
+      price: dish.price,
+      fullPrice: dish.fullPrice,
       halfPrice: dish.halfPrice,
     });
     setIsEditModalOpen(true);
@@ -174,24 +175,39 @@ export const MenuManagement: React.FC = () => {
 
   const handleSaveDish = async (e: React.FormEvent) => {
     e.preventDefault();
-    const hasFull = editingDish?.fullPrice !== undefined && editingDish.fullPrice !== null && Number(editingDish.fullPrice) >= 0;
-    const hasHalf = editingDish?.halfPrice !== undefined && editingDish.halfPrice !== null && Number(editingDish.halfPrice) >= 0;
-    const resolvedPrice = hasFull
-      ? Number(editingDish!.fullPrice)
-      : hasHalf
-        ? Number(editingDish!.halfPrice)
-        : editingDish?.price;
+    const hasBase =
+      editingDish?.price !== undefined &&
+      editingDish.price !== null &&
+      String(editingDish.price) !== '' &&
+      Number(editingDish.price) >= 0;
+    const hasFull =
+      editingDish?.fullPrice !== undefined &&
+      editingDish.fullPrice !== null &&
+      String(editingDish.fullPrice) !== '' &&
+      Number(editingDish.fullPrice) >= 0;
+    const hasHalf =
+      editingDish?.halfPrice !== undefined &&
+      editingDish.halfPrice !== null &&
+      String(editingDish.halfPrice) !== '' &&
+      Number(editingDish.halfPrice) >= 0;
+    const resolvedPrice = hasBase
+      ? Number(editingDish!.price)
+      : hasFull
+        ? Number(editingDish!.fullPrice)
+        : hasHalf
+          ? Number(editingDish!.halfPrice)
+          : 0;
 
-    if (!editingDish || !editingDish.name || !editingDish.category || (!hasFull && !hasHalf && resolvedPrice === undefined)) {
-      error('Please enter dish name, category, and at least one plate price (Full or Half).');
+    if (!editingDish || !editingDish.name || !editingDish.category) {
+      error('Please enter dish name and category.');
       return;
     }
 
     const payload: Partial<FoodItem> = {
       ...editingDish,
-      price: Number(resolvedPrice ?? 0),
-      fullPrice: hasFull ? Number(editingDish.fullPrice) : undefined,
-      halfPrice: hasHalf ? Number(editingDish.halfPrice) : undefined,
+      price: resolvedPrice,
+      fullPrice: hasFull ? Number(editingDish.fullPrice) : (null as any),
+      halfPrice: hasHalf ? Number(editingDish.halfPrice) : (null as any),
     };
 
     try {
@@ -350,7 +366,7 @@ export const MenuManagement: React.FC = () => {
                           setTotalDishes(res.total ?? res.dishes.length);
                         }
                       })
-                      .catch(() => {});
+                      .catch(() => { });
                   }}
                   title="Clear search"
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-beige-muted hover:text-warmwhite cursor-pointer"
@@ -463,15 +479,13 @@ export const MenuManagement: React.FC = () => {
                         <div>
                           <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
                             <span
-                              className={`w-2.5 h-2.5 rounded-sm border flex items-center justify-center p-0.5 flex-shrink-0 ${
-                                dish.isVeg ? 'border-green-500' : 'border-red-500'
-                              }`}
+                              className={`w-2.5 h-2.5 rounded-sm border flex items-center justify-center p-0.5 flex-shrink-0 ${dish.isVeg ? 'border-green-500' : 'border-red-500'
+                                }`}
                               title={dish.isVeg ? 'Pure Veg' : 'Non-Veg'}
                             >
                               <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  dish.isVeg ? 'bg-green-500' : 'bg-red-500'
-                                }`}
+                                className={`w-1.5 h-1.5 rounded-full ${dish.isVeg ? 'bg-green-500' : 'bg-red-500'
+                                  }`}
                               />
                             </span>
                             <span className={`font-serif font-bold text-sm ${dish.name.startsWith('[Archived]') ? 'text-beige-muted line-through' : 'text-warmwhite'}`}>
@@ -511,18 +525,26 @@ export const MenuManagement: React.FC = () => {
 
                     {/* Price */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      {(dish.fullPrice !== undefined && dish.fullPrice !== null) ||
-                      dish.halfPrice === undefined ||
-                      dish.halfPrice === null ? (
+                      {dish.fullPrice !== undefined && dish.fullPrice !== null && (
                         <div className="font-serif font-bold text-warmwhite text-sm">
-                          Full: ₹{dish.fullPrice ?? dish.price}
+                          Full: ₹{dish.fullPrice}
                         </div>
-                      ) : null}
+                      )}
                       {dish.halfPrice !== undefined && dish.halfPrice !== null && (
                         <div className="text-xs font-semibold text-gold">
                           Half: ₹{dish.halfPrice}
                         </div>
                       )}
+                      {((dish.fullPrice === undefined || dish.fullPrice === null) &&
+                        (dish.halfPrice === undefined || dish.halfPrice === null)) ||
+                      (dish.price !== undefined &&
+                        dish.price !== null &&
+                        dish.price !== dish.fullPrice &&
+                        dish.price !== dish.halfPrice) ? (
+                        <div className="text-xs font-medium text-beige">
+                          Price: ₹{dish.price ?? 0}
+                        </div>
+                      ) : null}
                       {dish.compareAtPrice && dish.compareAtPrice > (dish.fullPrice ?? dish.price) && (
                         <div className="text-[10px] text-beige-muted line-through">
                           ₹{dish.compareAtPrice}
@@ -548,11 +570,10 @@ export const MenuManagement: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleToggleAvailability(dish)}
-                        className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
-                          dish.available
-                            ? 'bg-emerald-950/40 text-emerald-300 border-emerald-600/40 hover:bg-emerald-900/40'
-                            : 'bg-rose-950/40 text-rose-300 border-rose-600/40 hover:bg-rose-900/40'
-                        }`}
+                        className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${dish.available
+                          ? 'bg-emerald-950/40 text-emerald-300 border-emerald-600/40 hover:bg-emerald-900/40'
+                          : 'bg-rose-950/40 text-rose-300 border-rose-600/40 hover:bg-rose-900/40'
+                          }`}
                         title="Click to toggle real-time availability"
                       >
                         {dish.available ? (
@@ -688,8 +709,27 @@ export const MenuManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Price (Full & Half Plate), Compare Price & Display Order */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Prices (Normal Price, Full Plate & Half Plate - all optional) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-beige mb-1 font-medium">Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="250"
+                    value={editingDish.price ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      setEditingDish({
+                        ...editingDish,
+                        price: val,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                  />
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional</span>
+                </div>
+
                 <div>
                   <label className="block text-beige mb-1 font-medium">Full Plate Price (₹)</label>
                   <input
@@ -702,12 +742,11 @@ export const MenuManagement: React.FC = () => {
                       setEditingDish({
                         ...editingDish,
                         fullPrice: val,
-                        price: val ?? editingDish.halfPrice ?? 0,
                       });
                     }}
                     className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
                   />
-                  <span className="text-[10px] text-beige-muted mt-0.5 block">At least Full or Half required</span>
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional</span>
                 </div>
 
                 <div>
@@ -722,14 +761,16 @@ export const MenuManagement: React.FC = () => {
                       setEditingDish({
                         ...editingDish,
                         halfPrice: val,
-                        price: editingDish.fullPrice ?? val ?? 0,
                       });
                     }}
                     className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
                   />
-                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional if Full Plate is set</span>
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional</span>
                 </div>
+              </div>
 
+              {/* Compare Price & Display Order */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-beige mb-1 font-medium">Original Strikethrough Price (₹)</label>
                   <input
