@@ -511,9 +511,13 @@ export const MenuManagement: React.FC = () => {
 
                     {/* Price */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="font-serif font-bold text-warmwhite text-sm">
-                        Full: ₹{dish.fullPrice ?? dish.price}
-                      </div>
+                      {(dish.fullPrice !== undefined && dish.fullPrice !== null) ||
+                      dish.halfPrice === undefined ||
+                      dish.halfPrice === null ? (
+                        <div className="font-serif font-bold text-warmwhite text-sm">
+                          Full: ₹{dish.fullPrice ?? dish.price}
+                        </div>
+                      ) : null}
                       {dish.halfPrice !== undefined && dish.halfPrice !== null && (
                         <div className="text-xs font-semibold text-gold">
                           Half: ₹{dish.halfPrice}
