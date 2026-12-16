@@ -491,28 +491,33 @@ export const MenuManagement: React.FC = () => {
 
                     {/* Price */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      {dish.fullPrice !== undefined && dish.fullPrice !== null && (
+                      {typeof dish.fullPrice === 'number' && dish.fullPrice > 0 && (
                         <div className="font-serif font-bold text-warmwhite text-sm">
                           Full: ₹{dish.fullPrice}
                         </div>
                       )}
-                      {dish.halfPrice !== undefined && dish.halfPrice !== null && (
+                      {typeof dish.halfPrice === 'number' && dish.halfPrice > 0 && (
                         <div className="text-xs font-semibold text-gold">
                           Half: ₹{dish.halfPrice}
                         </div>
                       )}
-                      {dish.price !== undefined && dish.price !== null && (
+                      {typeof dish.price === 'number' && dish.price > 0 && (
                         <div className="text-xs font-medium text-beige">
                           Price: ₹{dish.price}
                         </div>
                       )}
-                      {(dish.fullPrice === undefined || dish.fullPrice === null) &&
-                        (dish.halfPrice === undefined || dish.halfPrice === null) &&
-                        (dish.price === undefined || dish.price === null) && (
+                      {!(typeof dish.fullPrice === 'number' && dish.fullPrice > 0) &&
+                        !(typeof dish.halfPrice === 'number' && dish.halfPrice > 0) &&
+                        !(typeof dish.price === 'number' && dish.price > 0) && (
                           <div className="text-xs text-beige-muted">—</div>
                         )}
                       {dish.compareAtPrice &&
-                        dish.compareAtPrice > (dish.fullPrice ?? dish.price ?? dish.halfPrice ?? 0) && (
+                        dish.compareAtPrice >
+                          (dish.fullPrice && dish.fullPrice > 0
+                            ? dish.fullPrice
+                            : dish.price && dish.price > 0
+                              ? dish.price
+                              : dish.halfPrice ?? 0) && (
                         <div className="text-[10px] text-beige-muted line-through">
                           ₹{dish.compareAtPrice}
                         </div>
