@@ -404,7 +404,7 @@ export const PartyInquiries: React.FC = () => {
       {selectedInquiry && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/80 backdrop-blur-sm animate-fadeIn">
           <div className="absolute inset-0" onClick={() => setSelectedInquiry(null)} />
-          <div className="relative w-full max-w-lg bg-charcoal-card border border-gold/40 rounded-3xl p-6 sm:p-8 shadow-2xl z-10 animate-scaleUp text-xs space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="relative w-full max-w-lg min-w-0 overflow-x-hidden bg-charcoal-card border border-gold/40 rounded-3xl p-6 sm:p-8 shadow-2xl z-10 animate-scaleUp text-xs space-y-4 max-h-[92vh] overflow-y-auto">
             <button
               onClick={() => setSelectedInquiry(null)}
               className="absolute top-5 right-5 text-beige hover:text-warmwhite transition-colors cursor-pointer"
@@ -412,15 +412,15 @@ export const PartyInquiries: React.FC = () => {
               <X className="w-5 h-5" />
             </button>
 
-            <div className="border-b border-charcoal-border pb-4">
+            <div className="border-b border-charcoal-border pb-4 pr-6 min-w-0">
               <div className="inline-flex items-center space-x-1.5 text-gold text-[10px] font-semibold uppercase tracking-wider mb-1">
-                <PartyPopper className="w-3.5 h-3.5" />
-                <span>Event Inquiry #{selectedInquiry.id}</span>
+                <PartyPopper className="w-3.5 h-3.5 shrink-0" />
+                <span className="break-all">Event Inquiry #{selectedInquiry.id}</span>
               </div>
-              <h2 className="font-serif text-2xl font-bold text-warmwhite">
+              <h2 className="font-serif text-2xl font-bold text-warmwhite break-words">
                 {selectedInquiry.customerName}
               </h2>
-              <div className="flex items-center space-x-3 text-beige mt-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-beige mt-1">
                 <span>{selectedInquiry.phone}</span>
                 <span>• {selectedInquiry.guestCount} Guests</span>
                 <span className="capitalize">• {selectedInquiry.eventType.replace('_', ' ')}</span>
@@ -428,19 +428,35 @@ export const PartyInquiries: React.FC = () => {
             </div>
 
             {/* Event Specs */}
-            <div className="p-3.5 rounded-2xl bg-charcoal border border-charcoal-border space-y-2">
-              <div className="flex justify-between text-warmwhite">
+            <div className="p-3.5 rounded-2xl bg-charcoal border border-charcoal-border space-y-2 min-w-0">
+              <div className="flex justify-between gap-2 text-warmwhite">
                 <span>Preferred Date:</span>
-                <span className="font-bold text-gold">{selectedInquiry.preferredDate}</span>
+                <span className="font-bold text-gold text-right">{selectedInquiry.preferredDate}</span>
               </div>
-              <div className="flex justify-between text-warmwhite">
+              <div className="flex justify-between gap-2 text-warmwhite">
                 <span>Budget Allocation:</span>
-                <span className="font-bold text-gold">{selectedInquiry.budgetRange || 'Flexible'}</span>
+                <span className="font-bold text-gold text-right break-words">{selectedInquiry.budgetRange || 'Flexible'}</span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-beige-muted block">Special Event &amp; Catering Requirements:</span>
-                <p className="text-warmwhite italic mt-0.5">
-                  "{selectedInquiry.specialRequirements || 'Standard party menu and beverage service.'}"
+                <p className="text-warmwhite italic mt-0.5 break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+                  {(selectedInquiry.specialRequirements || 'Standard party menu and beverage service.')
+                    .split(/(https?:\/\/[^\s\]]+)/g)
+                    .map((part, idx) =>
+                      /^https?:\/\//.test(part) ? (
+                        <a
+                          key={idx}
+                          href={part}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-gold underline hover:text-gold-light break-all not-italic"
+                        >
+                          {part}
+                        </a>
+                      ) : (
+                        <React.Fragment key={idx}>{part}</React.Fragment>
+                      )
+                    )}
                 </p>
               </div>
             </div>
