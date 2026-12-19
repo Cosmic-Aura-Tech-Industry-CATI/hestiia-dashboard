@@ -37,7 +37,7 @@ export interface FoodItem {
   description: string;
   fullDescription: string;
   price: number;
-  compareAtPrice?: number;
+  isMrp?: boolean;
   image: string;
   isVeg: boolean;
   isSignature?: boolean;
