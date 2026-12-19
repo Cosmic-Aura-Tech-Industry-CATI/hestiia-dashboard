@@ -536,6 +536,12 @@ export const CategoryManagement: React.FC = () => {
                   onChange={(e) => setEditingCategory({ ...editingCategory, name: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
                 />
+                {editingCategory.id && (editingCategory.itemCount || 0) > 0 && (
+                  <p className="text-[11px] text-gold/90 mt-1.5 leading-snug">
+                    Renaming this category will automatically reassign its{' '}
+                    <strong>{editingCategory.itemCount}</strong> associated dish(es) to the updated name.
+                  </p>
+                )}
               </div>
 
               <div>
