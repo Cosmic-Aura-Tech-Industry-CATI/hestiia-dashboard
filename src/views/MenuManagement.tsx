@@ -134,7 +134,7 @@ export const MenuManagement: React.FC = () => {
       price: undefined,
       fullPrice: undefined,
       halfPrice: undefined,
-      compareAtPrice: 0,
+      isMrp: false,
       image: '',
       isVeg: true,
       isSignature: false,
@@ -511,16 +511,10 @@ export const MenuManagement: React.FC = () => {
                         !(typeof dish.price === 'number' && dish.price > 0) && (
                           <div className="text-xs text-beige-muted">—</div>
                         )}
-                      {dish.compareAtPrice &&
-                        dish.compareAtPrice >
-                          (dish.fullPrice && dish.fullPrice > 0
-                            ? dish.fullPrice
-                            : dish.price && dish.price > 0
-                              ? dish.price
-                              : dish.halfPrice ?? 0) && (
-                        <div className="text-[10px] text-beige-muted line-through">
-                          ₹{dish.compareAtPrice}
-                        </div>
+                      {dish.isMrp && (
+                        <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded bg-gold/15 text-gold border border-gold/30">
+                          MRP · Incl. Taxes
+                        </span>
                       )}
                     </td>
 
@@ -721,16 +715,21 @@ export const MenuManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Compare Price */}
-              <div>
-                <label className="block text-beige mb-1 font-medium">Original Strikethrough Price (₹)</label>
+              {/* Sold on MRP */}
+              <div className="rounded-xl bg-charcoal/60 border border-charcoal-border px-3.5 py-2.5 flex items-center justify-between gap-4">
+                <div>
+                  <span className="block text-sm font-medium text-warmwhite">
+                    Sold on MRP (Incl. of all taxes)
+                  </span>
+                  <span className="block text-xs text-beige-muted">
+                    Enable for packaged items like bottled water — no extra GST is added at checkout.
+                  </span>
+                </div>
                 <input
-                  type="number"
-                  min="0"
-                  placeholder="360"
-                  value={editingDish.compareAtPrice || ''}
-                  onChange={(e) => setEditingDish({ ...editingDish, compareAtPrice: Number(e.target.value) })}
-                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                  type="checkbox"
+                  checked={editingDish.isMrp || false}
+                  onChange={(e) => setEditingDish({ ...editingDish, isMrp: e.target.checked })}
+                  className="h-4 w-4 rounded bg-charcoal border-charcoal-border text-gold focus:ring-gold cursor-pointer shrink-0"
                 />
               </div>
 
