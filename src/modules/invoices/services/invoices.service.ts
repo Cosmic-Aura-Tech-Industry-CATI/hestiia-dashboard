@@ -13,14 +13,15 @@ export const invoicesService = {
     if (params?.search) query.set('search', params.search);
     if (params?.page) query.set('page', String(params.page));
     if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
     return ApiClient.get<{ success: boolean; invoices: Invoice[]; total: number; page: number; totalPages: number }>(
-      `/admin/invoices?${query.toString()}`
+      `/invoices${qs ? `?${qs}` : ''}`
     );
   },
 
   getByIdentifier: async (identifier: string) => {
     return ApiClient.get<{ success: boolean; invoice: Invoice; restaurant: RestaurantSettings }>(
-      `/admin/invoices/${identifier}`
+      `/invoices/${encodeURIComponent(identifier)}`
     );
   },
 };

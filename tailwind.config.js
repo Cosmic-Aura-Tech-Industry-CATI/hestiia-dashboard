@@ -22,8 +22,8 @@ export default {
         },
       },
       fontFamily: {
-        serif: ['Cinzel', 'Playfair Display', 'serif'],
-        sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+        serif: ['var(--font-cinzel)', 'Cinzel', 'Playfair Display', 'serif'],
+        sans: ['var(--font-jakarta)', 'Plus Jakarta Sans', 'Inter', 'sans-serif'],
       },
     },
   },

@@ -1,5 +1,5 @@
-import { KitchenDisplay } from '@/views/KitchenDisplay';
+import { redirect } from 'next/navigation';
 
 export default function KitchenPage() {
-  return <KitchenDisplay />;
+  redirect('/admin/dashboard');
 }

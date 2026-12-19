@@ -30,7 +30,7 @@ import { useToast } from '../components/common/ToastContext';
 export const CustomersManagement: React.FC = () => {
   const currentUser = getCachedAuthUser<AdminUser>();
   const isStaff = isStaffRole(currentUser?.role);
-  const isSuperadmin = (currentUser?.role || '').toUpperCase() === 'SUPERADMIN';
+  const isSuperadmin = ['ADMIN', 'SUPERADMIN'].includes((currentUser?.role || '').toUpperCase());
   const { success, error } = useToast();
 
   const [customers, setCustomers] = useState<Customer[]>([]);

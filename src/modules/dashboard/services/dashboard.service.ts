@@ -31,6 +31,6 @@ export interface DashboardOverviewResponse {
 
 export const dashboardService = {
   getOverview: async () => {
-    return ApiClient.get<DashboardOverviewResponse>('/admin/dashboard/overview');
+    return ApiClient.get<DashboardOverviewResponse>('/dashboard/overview');
   },
 };

@@ -104,38 +104,38 @@ export const TaxCompliance: React.FC = () => {
       />
 
       {/* Tabs */}
-      <div className="flex border-b border-charcoal-border">
+      <div className="flex flex-wrap sm:flex-nowrap gap-1 overflow-x-auto border-b border-charcoal-border">
         <button
           onClick={() => setActiveTab('gstr3b')}
-          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all inline-flex items-center gap-1.5 ${
+          className={`py-3 px-3 sm:px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'gstr3b'
               ? 'border-gold text-gold bg-gold/5'
               : 'border-transparent text-beige hover:text-warmwhite'
           }`}
         >
-          <FileSpreadsheet className="w-3.5 h-3.5" />
+          <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
           <span>GSTR-3B Summary</span>
         </button>
         <button
           onClick={() => setActiveTab('config')}
-          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all inline-flex items-center gap-1.5 ${
+          className={`py-3 px-3 sm:px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'config'
               ? 'border-gold text-gold bg-gold/5'
               : 'border-transparent text-beige hover:text-warmwhite'
           }`}
         >
-          <Landmark className="w-3.5 h-3.5" />
+          <Landmark className="w-3.5 h-3.5 shrink-0" />
           <span>GST Configuration</span>
         </button>
         <button
           onClick={() => setActiveTab('calculator')}
-          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all inline-flex items-center gap-1.5 ${
+          className={`py-3 px-3 sm:px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'calculator'
               ? 'border-gold text-gold bg-gold/5'
               : 'border-transparent text-beige hover:text-warmwhite'
           }`}
         >
-          <Calculator className="w-3.5 h-3.5" />
+          <Calculator className="w-3.5 h-3.5 shrink-0" />
           <span>Tax Calculator</span>
         </button>
       </div>

@@ -36,7 +36,9 @@ export interface FoodItem {
   category: string;
   description: string;
   fullDescription: string;
-  price: number;
+  price?: number;
+  fullPrice?: number;
+  halfPrice?: number;
   isMrp?: boolean;
   image: string;
   isVeg: boolean;
@@ -330,6 +332,9 @@ export interface RestaurantSettings {
   minOrderValue: number;
   orderAcceptanceEnabled: boolean;
   tableReservationEnabled: boolean;
+  scheduledClosureEnabled?: boolean;
+  scheduledClosureDate?: string;
+  scheduledClosureReason?: string;
   invoicePrefix: string;
   gstin?: string;
   zomatoRating: string;
@@ -575,6 +580,17 @@ export interface DeliveryZone {
   deliveryFee: number;
   estimatedMinutes: number;
   isActive: boolean;
+}
+
+export interface DeliveryRider {
+  id: string;
+  _id?: string;
+  name: string;
+  phone: string;
+  vehicleNumber?: string;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface DeliveryAssignment {

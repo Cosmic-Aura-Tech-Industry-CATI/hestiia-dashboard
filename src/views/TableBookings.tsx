@@ -25,13 +25,16 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
-import { TableBooking } from '../types';
+import { TableBooking, DiningTable, TableZoneSummary } from '../types';
 import { PageHeader } from '../components/common/PageHeader';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { LoadingState } from '../components/common/LoadingState';
 import { EmptyState } from '../components/common/EmptyState';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { useToast } from '../components/common/ToastContext';
+import { useAutoRefresh } from '../hooks/useAutoRefresh';
+
+const BOOKINGS_CACHE_KEY = 'hestiia_bookings_cache';
 
 export const TableBookings: React.FC = () => {
   const [bookings, setBookings] = useState<TableBooking[]>([]);
@@ -49,6 +52,8 @@ export const TableBookings: React.FC = () => {
   const [staffNoteInput, setStaffNoteInput] = useState('');
   const [allocatedTableInput, setAllocatedTableInput] = useState('');
   const [confirmationMethod, setConfirmationMethod] = useState<'on-screen' | 'whatsapp' | 'call'>('whatsapp');
+  const [floorTables, setFloorTables] = useState<DiningTable[]>([]);
+  const [floorZones, setFloorZones] = useState<TableZoneSummary[]>([]);
 
   // New Table Reservation Modal State
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
@@ -78,9 +83,9 @@ export const TableBookings: React.FC = () => {
     return d.toISOString().split('T')[0];
   }, []);
 
-  const fetchBookings = async (targetPage = page) => {
+  const fetchBookings = async (targetPage = page, silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const res = await adminApi.getBookings({
         search: searchQuery || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
@@ -92,18 +97,54 @@ export const TableBookings: React.FC = () => {
         setBookings(res.bookings);
         setTotalPages(res.totalPages || 1);
         setTotalBookings(res.total ?? res.bookings.length);
+        if (!searchQuery && statusFilter === 'all' && !dateFilter && targetPage === 1) {
+          try {
+            sessionStorage.setItem(BOOKINGS_CACHE_KEY, JSON.stringify({ bookings: res.bookings, totalPages: res.totalPages || 1, total: res.total ?? res.bookings.length }));
+          } catch {}
+        }
       }
     } catch (err: any) {
-      error(err.message || 'Failed to fetch table reservation inquiries.');
+      if (!silent) error(err.message || 'Failed to fetch table reservation inquiries.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     setPage(1);
+    if (!searchQuery && statusFilter === 'all' && !dateFilter) {
+      try {
+        const cached = sessionStorage.getItem(BOOKINGS_CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          setBookings(parsed.bookings || []);
+          setTotalPages(parsed.totalPages || 1);
+          setTotalBookings(parsed.total || 0);
+          setIsLoading(false);
+          fetchBookings(1, true);
+          return;
+        }
+      } catch {}
+    }
     fetchBookings(1);
   }, [statusFilter, dateFilter]);
+
+  useAutoRefresh(() => {
+    fetchBookings(page, true);
+  }, 20000);
+
+  useEffect(() => {
+    Promise.allSettled([adminApi.getTables(), adminApi.getTableZones()])
+      .then(([tablesRes, zonesRes]) => {
+        if (tablesRes.status === 'fulfilled' && tablesRes.value.success) {
+          setFloorTables((tablesRes.value.tables || []).filter((t) => t.isActive !== false));
+        }
+        if (zonesRes.status === 'fulfilled' && zonesRes.value.success) {
+          setFloorZones(zonesRes.value.zones || []);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -531,18 +572,34 @@ export const TableBookings: React.FC = () => {
                   onChange={(e) => {
                     if (e.target.value) setAllocatedTableInput(e.target.value);
                   }}
-                  className="px-2 py-2 rounded-xl bg-charcoal border border-charcoal-border text-gold text-xs focus:outline-none cursor-pointer"
+                  className="px-2 py-2 rounded-xl bg-charcoal border border-charcoal-border text-gold text-xs focus:outline-none cursor-pointer max-w-[210px]"
                   value=""
                 >
                   <option value="" disabled>Quick Select Table</option>
-                  <option value="Leather Booth B1 (4 Seats)">Leather Booth B1 (4 Seats)</option>
-                  <option value="Leather Booth B2 (4 Seats)">Leather Booth B2 (4 Seats)</option>
-                  <option value="Leather Booth B3 (6 Seats)">Leather Booth B3 (6 Seats)</option>
-                  <option value="Dining Hall Table T1 (2 Seats)">Dining Hall Table T1 (2 Seats)</option>
-                  <option value="Dining Hall Table T4 (4 Seats)">Dining Hall Table T4 (4 Seats)</option>
-                  <option value="Dining Hall Table T8 (6 Seats)">Dining Hall Table T8 (6 Seats)</option>
-                  <option value="Private Dining Enclave P1">Private Dining Enclave P1</option>
-                  <option value="Banquet & Celebration Area">Banquet & Celebration Area</option>
+                  {floorTables.length > 0 && (
+                    <optgroup label="Dining Tables">
+                      {floorTables.map((t) => {
+                        const label = `${t.zone ? `${t.zone} - ` : ''}${t.tableNumber} (${t.capacity} Seats)`;
+                        return (
+                          <option key={t.id} value={label}>
+                            {label}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                  {floorZones.length > 0 && (
+                    <optgroup label="Floor / Seating Zones">
+                      {floorZones.map((z) => (
+                        <option key={z.zone} value={z.zone}>
+                          {z.zone} ({z.tableCount} Tables · {z.totalCapacity} Seats)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {floorTables.length === 0 && floorZones.length === 0 && (
+                    <option value="" disabled>No tables or floors configured</option>
+                  )}
                 </select>
               </div>
             </div>

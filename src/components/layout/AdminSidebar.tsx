@@ -29,8 +29,6 @@ import {
   Truck,
   Crown,
   Percent,
-  ChefHat,
-  UserCheck,
   LayoutGrid,
   Landmark,
 } from 'lucide-react';
@@ -47,13 +45,11 @@ interface AdminSidebarProps {
 const navItems = [
   { label: 'Overview', icon: LayoutDashboard, path: '/admin/dashboard', staffAllowed: true },
   { label: 'Orders', icon: ShoppingBag, path: '/admin/orders', staffAllowed: true },
-  { label: 'Kitchen Display', icon: ChefHat, path: '/admin/kitchen', staffAllowed: true },
   { label: 'Delivery Dispatch', icon: Truck, path: '/admin/delivery', staffAllowed: true },
   { label: 'Food Menu', icon: UtensilsCrossed, path: '/admin/menu', staffAllowed: false },
   { label: 'Categories', icon: Tags, path: '/admin/categories', staffAllowed: false },
   { label: 'Customers', icon: Users, path: '/admin/customers', staffAllowed: false },
   { label: 'Loyalty Club', icon: Crown, path: '/admin/loyalty', staffAllowed: true },
-  { label: 'Staff & Shifts', icon: UserCheck, path: '/admin/staff', staffAllowed: true },
   { label: 'Payments & Billing', icon: CreditCard, path: '/admin/payments', staffAllowed: false },
   { label: 'Pricing & Taxes', icon: Percent, path: '/admin/pricing', staffAllowed: true },
   { label: 'GST & GSTR-3B', icon: Landmark, path: '/admin/tax', staffAllowed: false },
@@ -61,7 +57,6 @@ const navItems = [
   { label: 'Floor & Tables', icon: LayoutGrid, path: '/admin/tables', staffAllowed: true },
   { label: 'Party Inquiries', icon: PartyPopper, path: '/admin/party-inquiries', staffAllowed: false },
   { label: 'Contact Messages', icon: Mail, path: '/admin/contact', staffAllowed: true },
-  { label: 'Website Content', icon: Globe, path: '/admin/website-content', staffAllowed: false },
   { label: 'Promotions', icon: Flame, path: '/admin/promotions', staffAllowed: false },
   { label: 'Coupons & Offers', icon: TicketPercent, path: '/admin/offers', staffAllowed: true },
   { label: 'Gallery', icon: GalleryIcon, path: '/admin/gallery', staffAllowed: false },
@@ -90,9 +85,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ user, isOpen, onClos
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-charcoal-card border-r border-charcoal-border flex flex-col justify-between transition-transform duration-300 ease-in-out lg:translate-x-0 ${
-          isOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-charcoal-card border-r border-charcoal-border flex flex-col justify-between transition-transform duration-300 ease-in-out lg:translate-x-0 ${isOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
       >
         {/* Brand Header */}
         <div>
@@ -136,16 +130,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ user, isOpen, onClos
                   key={item.path}
                   href={item.path}
                   onClick={() => onClose()}
-                  className={`flex items-center space-x-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all group ${
-                    isActive
-                      ? 'bg-gold/15 text-gold border border-gold/30 font-semibold shadow-gold-sm'
-                      : 'text-beige hover:text-warmwhite hover:bg-charcoal/80'
-                  }`}
+                  className={`flex items-center space-x-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all group ${isActive
+                    ? 'bg-gold/15 text-gold border border-gold/30 font-semibold shadow-gold-sm'
+                    : 'text-beige hover:text-warmwhite hover:bg-charcoal/80'
+                    }`}
                 >
                   <Icon
-                    className={`w-4 h-4 transition-colors ${
-                      isActive ? 'text-gold' : 'text-beige-muted group-hover:text-gold'
-                    }`}
+                    className={`w-4 h-4 transition-colors ${isActive ? 'text-gold' : 'text-beige-muted group-hover:text-gold'
+                      }`}
                   />
                   <span>{item.label}</span>
                 </Link>

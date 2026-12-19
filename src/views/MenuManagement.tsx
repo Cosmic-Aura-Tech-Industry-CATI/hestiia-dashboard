@@ -70,7 +70,7 @@ export const MenuManagement: React.FC = () => {
           setLowPerformingIds(lows);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const fetchMenuData = async (targetPage = page) => {
@@ -131,9 +131,11 @@ export const MenuManagement: React.FC = () => {
       category: categories[0]?.name || 'Main Course',
       description: '',
       fullDescription: '',
-      price: 250,
+      price: undefined,
+      fullPrice: undefined,
+      halfPrice: undefined,
       isMrp: false,
-      image: '/images/dishes/handi-paneer.jpg',
+      image: '',
       isVeg: true,
       isSignature: false,
       spiceLevel: 2,
@@ -147,7 +149,12 @@ export const MenuManagement: React.FC = () => {
   };
 
   const handleOpenEdit = (dish: FoodItem) => {
-    setEditingDish({ ...dish });
+    setEditingDish({
+      ...dish,
+      price: dish.price,
+      fullPrice: dish.fullPrice,
+      halfPrice: dish.halfPrice,
+    });
     setIsEditModalOpen(true);
   };
 
@@ -167,16 +174,38 @@ export const MenuManagement: React.FC = () => {
 
   const handleSaveDish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDish || !editingDish.name || !editingDish.category || editingDish.price === undefined) {
-      error('Please complete all required dish attributes.');
+    const hasBase =
+      editingDish?.price !== undefined &&
+      editingDish.price !== null &&
+      String(editingDish.price) !== '' &&
+      Number(editingDish.price) >= 0;
+    const hasFull =
+      editingDish?.fullPrice !== undefined &&
+      editingDish.fullPrice !== null &&
+      String(editingDish.fullPrice) !== '' &&
+      Number(editingDish.fullPrice) >= 0;
+    const hasHalf =
+      editingDish?.halfPrice !== undefined &&
+      editingDish.halfPrice !== null &&
+      String(editingDish.halfPrice) !== '' &&
+      Number(editingDish.halfPrice) >= 0;
+    if (!editingDish || !editingDish.name || !editingDish.category) {
+      error('Please enter dish name and category.');
       return;
     }
+
+    const payload: Partial<FoodItem> = {
+      ...editingDish,
+      price: hasBase ? Number(editingDish.price) : (null as any),
+      fullPrice: hasFull ? Number(editingDish.fullPrice) : (null as any),
+      halfPrice: hasHalf ? Number(editingDish.halfPrice) : (null as any),
+    };
 
     try {
       setIsSubmitting(true);
       if (editingDish.id) {
         // Update
-        const res = await adminApi.updateDish(editingDish.id, editingDish);
+        const res = await adminApi.updateDish(editingDish.id, payload);
         if (res.success) {
           setDishes((prev) => prev.map((d) => (d.id === res.dish.id ? res.dish : d)));
           success(res.message);
@@ -184,7 +213,7 @@ export const MenuManagement: React.FC = () => {
         }
       } else {
         // Create
-        const res = await adminApi.createDish(editingDish);
+        const res = await adminApi.createDish(payload);
         if (res.success) {
           setDishes((prev) => [res.dish, ...prev]);
           setTotalDishes((prev) => prev + 1);
@@ -310,7 +339,7 @@ export const MenuManagement: React.FC = () => {
                           setTotalDishes(res.total ?? res.dishes.length);
                         }
                       })
-                      .catch(() => {});
+                      .catch(() => { });
                   }}
                   title="Clear search"
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-beige-muted hover:text-warmwhite cursor-pointer"
@@ -388,15 +417,13 @@ export const MenuManagement: React.FC = () => {
         />
       ) : (
         <div className="bg-charcoal-card border border-charcoal-border rounded-3xl overflow-hidden shadow-lg">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-charcoal-border bg-charcoal/60 text-beige-muted uppercase tracking-wider text-[10px]">
-                  <th className="py-3.5 px-3 font-semibold text-center w-12">Seq #</th>
+          <div className="overflow-x-auto overflow-y-auto max-h-[65vh]">
+            <table className="w-full min-w-[820px] text-left text-xs">
+              <thead className="sticky top-0 z-10 bg-charcoal">
+                <tr className="border-b border-charcoal-border bg-charcoal/95 backdrop-blur-sm text-beige-muted uppercase tracking-wider text-[10px]">
                   <th className="py-3.5 px-4 font-semibold">Dish & Culinary Identity</th>
                   <th className="py-3.5 px-4 font-semibold">Category</th>
                   <th className="py-3.5 px-4 font-semibold">Price (INR)</th>
-                  <th className="py-3.5 px-4 font-semibold">Spice / Prep</th>
                   <th className="py-3.5 px-4 font-semibold">Stock Availability</th>
                   <th className="py-3.5 px-4 font-semibold text-right">Actions</th>
                 </tr>
@@ -404,11 +431,6 @@ export const MenuManagement: React.FC = () => {
               <tbody className="divide-y divide-charcoal-border/60">
                 {displayedDishes.map((dish) => (
                   <tr key={dish.id} className="hover:bg-charcoal/40 transition-colors">
-                    {/* Display Order */}
-                    <td className="py-3.5 px-3 text-center font-mono text-gold/80 text-xs font-bold">
-                      #{dish.displayOrder ?? 0}
-                    </td>
-
                     {/* Dish Name & Thumbnail */}
                     <td className="py-3.5 px-4">
                       <div className="flex items-center space-x-3">
@@ -423,15 +445,13 @@ export const MenuManagement: React.FC = () => {
                         <div>
                           <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
                             <span
-                              className={`w-2.5 h-2.5 rounded-sm border flex items-center justify-center p-0.5 flex-shrink-0 ${
-                                dish.isVeg ? 'border-green-500' : 'border-red-500'
-                              }`}
+                              className={`w-2.5 h-2.5 rounded-sm border flex items-center justify-center p-0.5 flex-shrink-0 ${dish.isVeg ? 'border-green-500' : 'border-red-500'
+                                }`}
                               title={dish.isVeg ? 'Pure Veg' : 'Non-Veg'}
                             >
                               <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  dish.isVeg ? 'bg-green-500' : 'bg-red-500'
-                                }`}
+                                className={`w-1.5 h-1.5 rounded-full ${dish.isVeg ? 'bg-green-500' : 'bg-red-500'
+                                  }`}
                               />
                             </span>
                             <span className={`font-serif font-bold text-sm ${dish.name.startsWith('[Archived]') ? 'text-beige-muted line-through' : 'text-warmwhite'}`}>
@@ -471,9 +491,26 @@ export const MenuManagement: React.FC = () => {
 
                     {/* Price */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="font-serif font-bold text-warmwhite text-sm">
-                        ₹{dish.price}
-                      </div>
+                      {typeof dish.fullPrice === 'number' && dish.fullPrice > 0 && (
+                        <div className="font-serif font-bold text-warmwhite text-sm">
+                          Full: ₹{dish.fullPrice}
+                        </div>
+                      )}
+                      {typeof dish.halfPrice === 'number' && dish.halfPrice > 0 && (
+                        <div className="text-xs font-semibold text-gold">
+                          Half: ₹{dish.halfPrice}
+                        </div>
+                      )}
+                      {typeof dish.price === 'number' && dish.price > 0 && (
+                        <div className="text-xs font-medium text-beige">
+                          Price: ₹{dish.price}
+                        </div>
+                      )}
+                      {!(typeof dish.fullPrice === 'number' && dish.fullPrice > 0) &&
+                        !(typeof dish.halfPrice === 'number' && dish.halfPrice > 0) &&
+                        !(typeof dish.price === 'number' && dish.price > 0) && (
+                          <div className="text-xs text-beige-muted">—</div>
+                        )}
                       {dish.isMrp && (
                         <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded bg-gold/15 text-gold border border-gold/30">
                           MRP · Incl. Taxes
@@ -481,29 +518,15 @@ export const MenuManagement: React.FC = () => {
                       )}
                     </td>
 
-                    {/* Spice / Prep */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="flex items-center space-x-1 text-gold text-xs">
-                        {[...Array(dish.spiceLevel || 1)].map((_, i) => (
-                          <Flame key={i} className="w-3.5 h-3.5 fill-gold text-gold" />
-                        ))}
-                      </div>
-                      <div className="text-[10px] text-beige-muted mt-0.5 flex items-center space-x-1">
-                        <Clock className="w-3 h-3" />
-                        <span>{dish.preparationTime}</span>
-                      </div>
-                    </td>
-
                     {/* Availability Switch */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => handleToggleAvailability(dish)}
-                        className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
-                          dish.available
-                            ? 'bg-emerald-950/40 text-emerald-300 border-emerald-600/40 hover:bg-emerald-900/40'
-                            : 'bg-rose-950/40 text-rose-300 border-rose-600/40 hover:bg-rose-900/40'
-                        }`}
+                        className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${dish.available
+                          ? 'bg-emerald-950/40 text-emerald-300 border-emerald-600/40 hover:bg-emerald-900/40'
+                          : 'bg-rose-950/40 text-rose-300 border-rose-600/40 hover:bg-rose-900/40'
+                          }`}
                         title="Click to toggle real-time availability"
                       >
                         {dish.available ? (
@@ -532,7 +555,7 @@ export const MenuManagement: React.FC = () => {
                         </button>
                         <button
                           onClick={() => setIsDeleting(dish)}
-                          className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500 text-beige hover:text-rose-400 transition-colors"
+                          className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500 text-beige hover:text-rose-400 transition-colors cursor-pointer"
                           title="Archive or Delete"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -632,89 +655,95 @@ export const MenuManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Price, Compare Price & Display Order */}
+              {/* Prices (Normal Price, Full Plate & Half Plate - all optional) */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-beige mb-1 font-medium">Selling Price (INR ₹) *</label>
+                  <label className="block text-beige mb-1 font-medium">Price (₹)</label>
                   <input
                     type="number"
-                    required
                     min="0"
-                    placeholder="325"
-                    value={editingDish.price || ''}
-                    onChange={(e) => setEditingDish({ ...editingDish, price: Number(e.target.value) })}
+                    placeholder="250"
+                    value={editingDish.price ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      setEditingDish({
+                        ...editingDish,
+                        price: val,
+                      });
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
                   />
-                </div>
-
-                <div className="rounded-xl bg-charcoal/60 border border-charcoal-border px-3.5 py-2.5 flex items-center justify-between gap-4">
-                  <div>
-                    <span className="block text-sm font-medium text-warmwhite">
-                      Sold on MRP (Incl. of all taxes)
-                    </span>
-                    <span className="block text-xs text-beige-muted">
-                      Enable for packaged items like bottled water — no extra GST is added at checkout.
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={editingDish.isMrp || false}
-                    onChange={(e) => setEditingDish({ ...editingDish, isMrp: e.target.checked })}
-                    className="h-4 w-4 rounded bg-charcoal border-charcoal-border text-gold focus:ring-gold cursor-pointer shrink-0"
-                  />
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional</span>
                 </div>
 
                 <div>
-                  <label className="block text-beige mb-1 font-medium">Display Sequence Order (#)</label>
+                  <label className="block text-beige mb-1 font-medium">Full Plate Price (₹)</label>
                   <input
                     type="number"
                     min="0"
-                    placeholder="1"
-                    value={editingDish.displayOrder ?? 0}
-                    onChange={(e) => setEditingDish({ ...editingDish, displayOrder: Number(e.target.value) })}
+                    placeholder="250"
+                    value={editingDish.fullPrice ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      setEditingDish({
+                        ...editingDish,
+                        fullPrice: val,
+                      });
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
                   />
-                  <span className="text-[10px] text-beige-muted mt-0.5 block">1 = Appears first on digital menu</span>
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional</span>
+                </div>
+
+                <div>
+                  <label className="block text-beige mb-1 font-medium">Half Plate Price (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="140"
+                    value={editingDish.halfPrice ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? undefined : Number(e.target.value);
+                      setEditingDish({
+                        ...editingDish,
+                        halfPrice: val,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                  />
+                  <span className="text-[10px] text-beige-muted mt-0.5 block">Optional</span>
                 </div>
               </div>
 
-              {/* Dietary Type, Spice Level, Prep Time */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Sold on MRP */}
+              <div className="rounded-xl bg-charcoal/60 border border-charcoal-border px-3.5 py-2.5 flex items-center justify-between gap-4">
                 <div>
-                  <label className="block text-beige mb-1 font-medium">Dietary Type</label>
-                  <select
-                    value={editingDish.isVeg ? 'true' : 'false'}
-                    onChange={(e) => setEditingDish({ ...editingDish, isVeg: e.target.value === 'true' })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  >
-                    <option value="true">Pure Vegetarian (Green Dot)</option>
-                    <option value="false">Non-Vegetarian (Red Dot)</option>
-                  </select>
+                  <span className="block text-sm font-medium text-warmwhite">
+                    Sold on MRP (Incl. of all taxes)
+                  </span>
+                  <span className="block text-xs text-beige-muted">
+                    Enable for packaged items like bottled water — no extra GST is added at checkout.
+                  </span>
                 </div>
+                <input
+                  type="checkbox"
+                  checked={editingDish.isMrp || false}
+                  onChange={(e) => setEditingDish({ ...editingDish, isMrp: e.target.checked })}
+                  className="h-4 w-4 rounded bg-charcoal border-charcoal-border text-gold focus:ring-gold cursor-pointer shrink-0"
+                />
+              </div>
 
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Spice Level</label>
-                  <select
-                    value={editingDish.spiceLevel || 2}
-                    onChange={(e) => setEditingDish({ ...editingDish, spiceLevel: Number(e.target.value) as 1 | 2 | 3 })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  >
-                    <option value="1">1 - Mild / Delicate</option>
-                    <option value="2">2 - Medium Indian Spiced</option>
-                    <option value="3">3 - Fiery & Spicy</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Prep Time</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 20 mins"
-                    value={editingDish.preparationTime || '20 mins'}
-                    onChange={(e) => setEditingDish({ ...editingDish, preparationTime: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
+              {/* Dietary Type */}
+              <div>
+                <label className="block text-beige mb-1 font-medium">Dietary Type</label>
+                <select
+                  value={editingDish.isVeg ? 'true' : 'false'}
+                  onChange={(e) => setEditingDish({ ...editingDish, isVeg: e.target.value === 'true' })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                >
+                  <option value="true">Pure Vegetarian (Green Dot)</option>
+                  <option value="false">Non-Vegetarian (Red Dot)</option>
+                </select>
               </div>
 
               {/* Image Uploader */}

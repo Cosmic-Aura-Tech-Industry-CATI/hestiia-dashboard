@@ -46,7 +46,7 @@ function getStatusBadge(status: ContactStatus) {
 
 export const ContactInquiries: React.FC = () => {
   const currentUser = getCachedAuthUser<AdminUser>();
-  const isSuperadmin = (currentUser?.role || '').toUpperCase() === 'SUPERADMIN';
+  const isSuperadmin = ['ADMIN', 'SUPERADMIN'].includes((currentUser?.role || '').toUpperCase());
   const { success, error } = useToast();
 
   const [inquiries, setInquiries] = useState<ContactInquiry[]>([]);

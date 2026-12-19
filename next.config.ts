@@ -1,11 +1,15 @@
 import type { NextConfig } from "next";
 
-const backendUrl = (process.env.BACKEND_URL || "http://localhost:5000").replace(
-  /\/$/,
-  "",
-);
+const backendUrl = (
+  process.env.BACKEND_URL || "https://api.hestiiarestaurant.com"
+).replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  compress: true,
+  experimental: {
+    optimizePackageImports: ["lucide-react", "recharts"],
+  },
   images: {
     unoptimized: true,
     remotePatterns: [
@@ -69,11 +73,6 @@ const nextConfig: NextConfig = {
       {
         source: "/party-inquiries",
         destination: "/admin/party-inquiries",
-        permanent: false,
-      },
-      {
-        source: "/website-content",
-        destination: "/admin/website-content",
         permanent: false,
       },
       {

@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Menu, Plus, ShoppingBag, ExternalLink, Bell, CheckCheck, Check, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useAutoRefresh } from '../../hooks/useAutoRefresh';
+import { initNotificationAudioUnlock, playNotificationAlertSound } from '../../utils/notificationSound';
 import { AdminUser, NotificationItem, RestaurantSettings } from '../../types';
 import { isStaffRole } from '../../services/apiClient';
 import { adminApi } from '../../services/adminApi';
@@ -32,6 +34,12 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
   const [unreadCount, setUnreadCount] = useState(0);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const hasInitializedNotificationsRef = useRef(false);
+
+  useEffect(() => {
+    initNotificationAudioUnlock();
+  }, []);
 
   const fetchHeaderNotifications = useCallback(async () => {
     if (!user) return;
@@ -42,7 +50,21 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
         skip: 0,
       });
       if (res.success) {
-        setNotifications(res.notifications || []);
+        const incoming = res.notifications || [];
+        if (!hasInitializedNotificationsRef.current) {
+          incoming.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+          hasInitializedNotificationsRef.current = true;
+        } else {
+          const newUnread = incoming.filter(
+            (n) => !n.isRead && !seenNotificationIdsRef.current.has(n.id)
+          );
+          incoming.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+          if (newUnread.length > 0) {
+            playNotificationAlertSound(newUnread.length);
+            window.dispatchEvent(new Event('hestiia:notifications-arrived'));
+          }
+        }
+        setNotifications(incoming);
         setUnreadCount(res.unreadCount || 0);
       }
     } catch {
@@ -52,14 +74,14 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
 
   useEffect(() => {
     fetchHeaderNotifications();
-    const timer = setInterval(fetchHeaderNotifications, 30000);
     const handleSync = () => fetchHeaderNotifications();
     window.addEventListener('hestiia:notifications-updated', handleSync);
     return () => {
-      clearInterval(timer);
       window.removeEventListener('hestiia:notifications-updated', handleSync);
     };
   }, [fetchHeaderNotifications]);
+
+  useAutoRefresh(fetchHeaderNotifications, 15000, Boolean(user), true);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -127,14 +149,38 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
         </button>
 
         <div className="hidden sm:flex items-center space-x-2">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              settings?.orderAcceptanceEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-            }`}
-          />
-          <span className="text-xs text-beige font-medium">
-            {settings?.orderAcceptanceEnabled ? 'Live & Accepting Orders' : 'Online Orders Paused'}
-          </span>
+          {(() => {
+            const todayIso = new Intl.DateTimeFormat('en-CA', {
+              timeZone: settings?.timezone || 'Asia/Kolkata',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(new Date());
+            const isClosedToday = Boolean(
+              settings?.scheduledClosureEnabled &&
+              settings?.scheduledClosureDate?.trim() === todayIso
+            );
+            return (
+              <>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isClosedToday
+                      ? 'bg-rose-500 animate-pulse'
+                      : settings?.orderAcceptanceEnabled
+                      ? 'bg-emerald-400 animate-pulse'
+                      : 'bg-amber-400'
+                  }`}
+                />
+                <span className={`text-xs font-medium ${isClosedToday ? 'text-rose-300' : 'text-beige'}`}>
+                  {isClosedToday
+                    ? 'Closed Today (Scheduled)'
+                    : settings?.orderAcceptanceEnabled
+                    ? 'Live & Accepting Orders'
+                    : 'Online Orders Paused'}
+                </span>
+              </>
+            );
+          })()}
           <span className="text-charcoal-border">|</span>
           <span className="text-xs text-beige-muted">
             {settings?.address || 'PAC Road, Shyam Nagar, Kanpur'}

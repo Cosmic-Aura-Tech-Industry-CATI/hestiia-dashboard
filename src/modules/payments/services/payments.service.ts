@@ -17,12 +17,13 @@ export const paymentsService = {
     if (params?.paymentMethod) query.set('paymentMethod', params.paymentMethod);
     if (params?.page) query.set('page', String(params.page));
     if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
     return ApiClient.get<{ success: boolean; payments: Payment[]; total: number; page: number; totalPages: number }>(
-      `/admin/payments?${query.toString()}`
+      `/payments${qs ? `?${qs}` : ''}`
     );
   },
 
   recordCollection: async (payload: { paymentId?: string; orderNumber: string; collectedBy?: string }) => {
-    return ApiClient.post<{ success: boolean; message: string }>('/admin/payments/record-collection', payload);
+    return ApiClient.post<{ success: boolean; message: string }>('/payments/record-collection', payload);
   },
 };

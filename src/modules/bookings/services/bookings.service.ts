@@ -17,14 +17,15 @@ export const bookingsService = {
     if (params?.date) query.set('date', params.date);
     if (params?.page) query.set('page', String(params.page));
     if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
     return ApiClient.get<{ success: boolean; bookings: TableBooking[]; total: number; page: number; totalPages: number }>(
-      `/admin/bookings/admin/all?${query.toString()}`
+      `/bookings/admin${qs ? `?${qs}` : ''}`
     );
   },
 
   updateStatus: async (id: string, status: string, staffNotes?: string) => {
     return ApiClient.patch<{ success: boolean; booking: TableBooking; message: string }>(
-      `/admin/bookings/admin/${id}/status`,
+      `/bookings/admin/${id}/status`,
       { status, staffNotes }
     );
   },

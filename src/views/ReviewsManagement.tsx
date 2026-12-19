@@ -107,7 +107,7 @@ export const ReviewsManagement: React.FC = () => {
           setTotalPages(res.totalPages || 1);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const handleToggleApproval = async (review: ReviewItem) => {
@@ -185,7 +185,7 @@ export const ReviewsManagement: React.FC = () => {
   }
 
   // Google review destination URL for PAC Road, Shyam Nagar, Kanpur
-  const googleReviewUrl = 'https://g.page/r/hestiia-restaurant-kanpur/review';
+  const googleReviewUrl = 'https://share.google/jpt8MT99Wu4V2vPs1';
 
   return (
     <div className="space-y-6">
@@ -368,11 +368,10 @@ export const ReviewsManagement: React.FC = () => {
                   </div>
 
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
-                      rev.isApproved
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${rev.isApproved
                         ? 'bg-emerald-950/60 text-emerald-300 border-emerald-600/40'
                         : 'bg-amber-950/60 text-amber-300 border-amber-600/40'
-                    }`}
+                      }`}
                   >
                     {rev.isApproved ? 'Published' : 'Pending Moderation'}
                   </span>
@@ -405,11 +404,10 @@ export const ReviewsManagement: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleToggleApproval(rev)}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                      rev.isApproved
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${rev.isApproved
                         ? 'border-charcoal-border text-beige hover:text-warmwhite hover:bg-charcoal'
                         : 'border-emerald-600/50 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/40'
-                    }`}
+                      }`}
                   >
                     {rev.isApproved ? 'Unpublish from Web' : 'Approve for Web'}
                   </button>

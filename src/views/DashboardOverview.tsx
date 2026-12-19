@@ -21,22 +21,23 @@ import {
   UtensilsCrossed,
   Radio,
 } from 'lucide-react';
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-} from 'recharts';
+import dynamic from 'next/dynamic';
 import { adminApi } from '../services/adminApi';
 import { getCachedAuthUser, isStaffRole } from '../services/apiClient';
 import { AdminUser, Order, TableBooking } from '../types';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { LoadingState } from '../components/common/LoadingState';
+
+const SalesTrendChart = dynamic(
+  () => import('../components/dashboard/SalesTrendChart').then((m) => m.SalesTrendChart),
+  { ssr: false, loading: () => <div className="h-full w-full rounded-2xl bg-charcoal/50 animate-pulse" /> }
+);
+const OrderStatusPieChart = dynamic(
+  () => import('../components/dashboard/SalesTrendChart').then((m) => m.OrderStatusPieChart),
+  { ssr: false, loading: () => <div className="h-full w-full rounded-full bg-charcoal/50 animate-pulse" /> }
+);
+
+const OVERVIEW_CACHE_KEY = 'hestiia_dashboard_overview_cache';
 
 export const DashboardOverview: React.FC = () => {
   const [data, setData] = useState<any>(null);
@@ -70,6 +71,9 @@ export const DashboardOverview: React.FC = () => {
         const res = await adminApi.getDashboardOverview();
         if (res.success) {
           setData(res);
+          try {
+            sessionStorage.setItem(OVERVIEW_CACHE_KEY, JSON.stringify(res));
+          } catch {}
         }
       }
     } catch (err: any) {
@@ -80,14 +84,28 @@ export const DashboardOverview: React.FC = () => {
   };
 
   useEffect(() => {
+    const currentUser = getCachedAuthUser<AdminUser>();
+    if (!isStaffRole(currentUser?.role)) {
+      try {
+        const cached = sessionStorage.getItem(OVERVIEW_CACHE_KEY);
+        if (cached) {
+          setData(JSON.parse(cached));
+          setIsLoading(false);
+          fetchOverview(true);
+          return;
+        }
+      } catch {}
+    }
     fetchOverview();
   }, []);
 
-  // 30s Live Auto-Refresh polling effect for Shift Management
+  // 30s visibility-aware Auto-Refresh polling effect for Shift Management
   useEffect(() => {
     if (!isLiveMode) return;
     const interval = setInterval(() => {
-      fetchOverview(true);
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchOverview(true);
+      }
     }, 30000);
     return () => clearInterval(interval);
   }, [isLiveMode]);
@@ -547,32 +565,7 @@ export const DashboardOverview: React.FC = () => {
           </div>
 
           <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={salesTrend} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="goldGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#D6A45B" stopOpacity={0.45} />
-                    <stop offset="95%" stopColor="#D6A45B" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="date" stroke="#8D8173" fontSize={11} tickLine={false} />
-                <YAxis stroke="#8D8173" fontSize={11} tickLine={false} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#191715', borderColor: '#D6A45B', borderRadius: '12px', fontSize: '12px' }}
-                  labelStyle={{ color: '#F7F1E8', fontWeight: 'bold' }}
-                  itemStyle={{ color: '#D6A45B' }}
-                  formatter={(val: any) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Revenue']}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="revenue"
-                  stroke="#D6A45B"
-                  strokeWidth={2.5}
-                  fillOpacity={1}
-                  fill="url(#goldGradient)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            <SalesTrendChart data={salesTrend} />
           </div>
         </div>
 
@@ -584,27 +577,7 @@ export const DashboardOverview: React.FC = () => {
           </div>
 
           <div className="h-48 w-full flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={statusDistribution}
-                  dataKey="count"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={45}
-                  outerRadius={75}
-                  paddingAngle={3}
-                >
-                  {statusDistribution.map((entry: any, index: number) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#191715', borderColor: '#2C2621', borderRadius: '12px', fontSize: '11px' }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            <OrderStatusPieChart data={statusDistribution} />
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-charcoal-border/80 text-[11px]">
@@ -707,8 +680,26 @@ export const DashboardOverview: React.FC = () => {
                   <span className="w-6 h-6 rounded-full bg-charcoal border border-charcoal-border text-gold font-bold text-xs flex items-center justify-center flex-shrink-0">
                     {idx + 1}
                   </span>
-                  <div className="w-10 h-10 rounded-xl overflow-hidden bg-charcoal flex-shrink-0 border border-charcoal-border">
-                    <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                  <div className="w-10 h-10 rounded-xl overflow-hidden bg-charcoal flex-shrink-0 border border-charcoal-border flex items-center justify-center">
+                    {item.image ? (
+                      <img
+                        src={
+                          item.image.startsWith('http') || item.image.startsWith('data:')
+                            ? item.image
+                            : `${(process.env.NEXT_PUBLIC_API_URL || 'https://api.hestiiarestaurant.com').replace(/\/api\/v1\/?$/, '')}${item.image.startsWith('/') ? '' : '/'}${item.image}`
+                        }
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                          const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
+                          if (fallback) fallback.style.display = 'flex';
+                        }}
+                      />
+                    ) : null}
+                    <span className={`${item.image ? 'hidden' : 'flex'} items-center justify-center w-full h-full`}>
+                      <UtensilsCrossed className="w-4 h-4 text-gold/60" />
+                    </span>
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-semibold text-warmwhite truncate">{item.name}</div>

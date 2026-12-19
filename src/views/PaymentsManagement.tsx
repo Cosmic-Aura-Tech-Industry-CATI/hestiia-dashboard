@@ -165,6 +165,132 @@ export const PaymentsManagement: React.FC = () => {
     .filter((p) => p.paymentStatus === 'pending')
     .reduce((sum, p) => sum + p.amount, 0);
 
+  const handlePrintInvoice = () => {
+    if (!selectedInvoice) return;
+    const { invoice, restaurant } = selectedInvoice;
+    const esc = (val: unknown) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const rowsHtml = (invoice.items || [])
+      .map(
+        (i) => `
+        <tr>
+          <td>${esc(i.name)}</td>
+          <td class="center">${i.quantity}</td>
+          <td class="right">₹${Number(i.price).toFixed(2)}</td>
+          <td class="right">₹${Number(i.total).toFixed(2)}</td>
+        </tr>`
+      )
+      .join('');
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Tax Invoice - ${esc(invoice.invoiceNumber)}</title>
+  <style>
+    @page { size: A4; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #111827;
+      background: #fff;
+      margin: 0;
+      padding: 0;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .sheet { max-width: 720px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid #d1d5db; padding-bottom: 14px; margin-bottom: 14px; gap: 16px; }
+    .brand { display: flex; align-items: flex-start; gap: 12px; }
+    .brand img { width: 46px; height: 46px; object-fit: contain; border-radius: 8px; border: 1px solid #e5e7eb; background: #000; padding: 2px; }
+    .brand h1 { margin: 0 0 2px; font-size: 18px; letter-spacing: 0.5px; }
+    .muted { color: #4b5563; font-size: 11px; margin: 0; }
+    .inv-meta { text-align: right; }
+    .inv-badge { color: #b45309; font-weight: 700; font-size: 11px; letter-spacing: 0.8px; text-transform: uppercase; }
+    .inv-num { font-family: monospace; font-weight: 700; font-size: 12px; margin-top: 2px; }
+    .parties { display: flex; justify-content: space-between; border-bottom: 1px solid #e5e7eb; padding-bottom: 12px; margin-bottom: 12px; font-size: 12px; }
+    .parties .right { text-align: right; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px; }
+    th { text-align: left; border-bottom: 1px solid #9ca3af; padding: 8px 4px; color: #1f2937; }
+    td { border-bottom: 1px solid #f3f4f6; padding: 8px 4px; }
+    .center { text-align: center; }
+    .right { text-align: right; }
+    .totals { border-top: 1px solid #d1d5db; padding-top: 10px; font-size: 12px; }
+    .totals .row { display: flex; justify-content: space-between; margin: 4px 0; }
+    .totals .grand { font-size: 15px; font-weight: 700; border-top: 1px solid #d1d5db; padding-top: 8px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="header">
+      <div class="brand">
+        <img src="${window.location.origin}/brand-icon.jpg" alt="Hestiia" />
+        <div>
+          <h1>${esc(restaurant.restaurantName)}</h1>
+          <p class="muted">${esc(restaurant.address)}</p>
+          <p class="muted">Phone: ${esc(restaurant.phone)}</p>
+        </div>
+      </div>
+      <div class="inv-meta">
+        <div class="inv-badge">TAX INVOICE</div>
+        <div class="inv-num">${esc(invoice.invoiceNumber)}</div>
+        <div class="muted">Date: ${esc(new Date(invoice.issuedAt).toLocaleDateString('en-IN'))}</div>
+      </div>
+    </div>
+    <div class="parties">
+      <div>
+        <strong>Billed To:</strong>
+        <div>${esc(invoice.customerName)}</div>
+        <div>${esc(invoice.customerPhone)}</div>
+      </div>
+      <div class="right">
+        <strong>Order:</strong>
+        <div>${esc(invoice.orderNumber)}</div>
+        <div>Status: ${esc(String(invoice.paymentStatus || '').toUpperCase())}</div>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Item Description</th>
+          <th class="center">Qty</th>
+          <th class="right">Price</th>
+          <th class="right">Total</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <div class="totals">
+      <div class="row"><span>Subtotal</span><span>₹${invoice.subtotal}</span></div>
+      <div class="row"><span>GST (${restaurant.taxRatePercent}%)</span><span>₹${invoice.taxAmount}</span></div>
+      ${invoice.deliveryCharge > 0 ? `<div class="row"><span>Delivery Charge</span><span>₹${invoice.deliveryCharge}</span></div>` : ''}
+      <div class="row grand"><span>Grand Total (INR)</span><span>₹${invoice.grandTotal}</span></div>
+    </div>
+  </div>
+  <script>
+    window.onload = function () {
+      window.focus();
+      window.print();
+    };
+  </script>
+</body>
+</html>`;
+
+    const printWin = window.open('', '_blank', 'width=820,height=900');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(html);
+      printWin.document.close();
+    } else {
+      window.print();
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -469,8 +595,8 @@ export const PaymentsManagement: React.FC = () => {
 
       {/* Invoice Snapshot Modal */}
       {selectedInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/85 backdrop-blur-md animate-fadeIn">
-          <div className="bg-white text-gray-900 p-8 rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto shadow-2xl relative">
+        <div className="print-invoice-root fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/85 backdrop-blur-md animate-fadeIn">
+          <div className="print-invoice-card bg-white text-gray-900 p-8 rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto shadow-2xl relative">
             <button
               onClick={() => setSelectedInvoice(null)}
               className="absolute top-5 right-5 text-gray-400 hover:text-gray-900 transition-colors print:hidden"
@@ -565,7 +691,7 @@ export const PaymentsManagement: React.FC = () => {
                 Close
               </button>
               <button
-                onClick={() => window.print()}
+                onClick={handlePrintInvoice}
                 className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center space-x-1.5"
               >
                 <Printer className="w-4 h-4" />
