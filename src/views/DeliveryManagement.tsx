@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Truck,
   Search,
@@ -74,6 +75,9 @@ export const DeliveryManagement: React.FC = () => {
 
   // Assign Rider Modal
   const [isAssignOpen, setIsAssignOpen] = useState(false);
+  const [lockedOrderNumber, setLockedOrderNumber] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  const autoOpenedOrderRef = useRef<string | null>(null);
   const [assignForm, setAssignForm] = useState({
     orderNumber: '',
     riderName: '',
@@ -88,7 +92,6 @@ export const DeliveryManagement: React.FC = () => {
   const [otpModalTarget, setOtpModalTarget] = useState<DeliveryAssignment | null>(null);
   const [otpInput, setOtpInput] = useState('');
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
-  const [updatingOrder, setUpdatingOrder] = useState<string | null>(null);
 
   const fetchDeliveries = useCallback(
     async (silent = false, targetPage = page) => {
@@ -219,36 +222,67 @@ export const DeliveryManagement: React.FC = () => {
     try {
       const res = await adminApi.getOrders({ fulfillmentType: 'delivery', limit: 30 });
       if (res.success && Array.isArray(res.orders)) {
-        const active = res.orders.filter(
-          (o) => !['completed', 'cancelled'].includes((o.orderStatus || '').toLowerCase())
+        // ONLY confirmed / preparing / ready_for_pickup delivery orders are eligible for rider assignment
+        const eligible = res.orders.filter((o) =>
+          ['confirmed', 'preparing', 'ready_for_pickup'].includes((o.orderStatus || '').toLowerCase())
         );
-        setDeliveryOrders(active);
-        return active;
+        setDeliveryOrders(eligible);
+        return eligible;
       }
     } catch {}
     return [] as Order[];
   }, []);
 
+  // Auto-open Assign Rider modal locked to ?assignOrder=HST-26-XXX when coming from an order page
+  useEffect(() => {
+    const targetOrder = searchParams?.get('assignOrder')?.trim();
+    if (targetOrder && autoOpenedOrderRef.current !== targetOrder) {
+      autoOpenedOrderRef.current = targetOrder;
+      setLockedOrderNumber(targetOrder);
+      setSelectedRiderId('');
+      setAssignForm({
+        orderNumber: targetOrder,
+        riderName: '',
+        riderPhone: '',
+        vehicleNumber: '',
+        estimatedMinutes: 35,
+        deliveryNotes: '',
+      });
+      setIsAssignOpen(true);
+    }
+  }, [searchParams]);
+
   // Delivery orders are fetched lazily when opening the Assign Rider modal
 
   const handleOpenAssign = async (existing?: DeliveryAssignment, preselectedRider?: DeliveryRider) => {
     setSelectedRiderId(preselectedRider?.id || '');
-    let autoOrderNumber = existing?.orderNumber || '';
-    if (!autoOrderNumber) {
-      const activeOrders = deliveryOrders.length > 0 ? deliveryOrders : await fetchDeliveryOrders();
-      const assignedSet = new Set(deliveries.map((d) => d.orderNumber));
-      const nextUnassigned = activeOrders.find((o) => !assignedSet.has(o.orderNumber)) || activeOrders[0];
-      if (nextUnassigned?.orderNumber) {
-        autoOrderNumber = nextUnassigned.orderNumber;
-      }
+    if (existing?.orderNumber) {
+      setLockedOrderNumber(existing.orderNumber);
+      setAssignForm({
+        orderNumber: existing.orderNumber,
+        riderName: preselectedRider?.name || existing.riderName || '',
+        riderPhone: preselectedRider?.phone || existing.riderPhone || '',
+        vehicleNumber: preselectedRider?.vehicleNumber || existing.vehicleNumber || '',
+        estimatedMinutes: 35,
+        deliveryNotes: existing.deliveryNotes || '',
+      });
+      setIsAssignOpen(true);
+      return;
     }
+
+    setLockedOrderNumber(null);
+    const eligibleOrders = await fetchDeliveryOrders();
+    const assignedSet = new Set(deliveries.map((d) => d.orderNumber));
+    const unassignedEligible = eligibleOrders.filter((o) => !assignedSet.has(o.orderNumber));
+    const autoOrderNumber = unassignedEligible[0]?.orderNumber || '';
+
     setAssignForm({
       orderNumber: autoOrderNumber,
-      riderName: preselectedRider?.name || existing?.riderName || '',
-      riderPhone: preselectedRider?.phone || existing?.riderPhone || '',
-      vehicleNumber: preselectedRider?.vehicleNumber || existing?.vehicleNumber || '',
+      riderName: preselectedRider?.name || '',
+      riderPhone: preselectedRider?.phone || '',
+      vehicleNumber: preselectedRider?.vehicleNumber || '',
       estimatedMinutes: 35,
-      deliveryNotes: existing?.deliveryNotes || '',
+      deliveryNotes: '',
     });
     setIsAssignOpen(true);
   };
@@ -278,21 +312,6 @@ export const DeliveryManagement: React.FC = () => {
       error(err.message || 'Failed to assign delivery rider.');
     } finally {
       setIsAssigning(false);
-    }
-  };
-
-  const handleStatusChange = async (orderNumber: string, status: DeliveryTrackingStatus) => {
-    try {
-      setUpdatingOrder(orderNumber);
-      const res = await adminApi.updateDeliveryStatus(orderNumber, { status });
-      if (res.success) {
-        success(res.message || `Tracking updated to ${status}.`);
-        fetchDeliveries(true, page);
-      }
-    } catch (err: any) {
-      error(err.message || 'Failed to update tracking status.');
-    } finally {
-      setUpdatingOrder(null);
     }
   };
 
@@ -438,7 +457,7 @@ export const DeliveryManagement: React.FC = () => {
                       : 'bg-charcoal border-charcoal-border text-beige hover:text-warmwhite'
                   }`}
                 >
-                  {st.replace('_', ' ')}
+                  {st.replace(/_/g, ' ')}
                 </button>
               ))}
             </div>
@@ -542,32 +561,14 @@ export const DeliveryManagement: React.FC = () => {
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
-                            {d.trackingStatus === 'assigned' && (
+                            {!['delivered', 'cancelled', 'failed'].includes(d.trackingStatus) && (
                               <button
                                 type="button"
-                                disabled={updatingOrder === d.orderNumber}
-                                onClick={() => handleStatusChange(d.orderNumber, 'picked_up')}
-                                className="px-2.5 py-1 rounded-lg bg-sky-950/50 border border-sky-500/40 text-sky-300 text-[11px] font-semibold cursor-pointer"
-                              >
-                                Picked Up
-                              </button>
-                            )}
-                            {(d.trackingStatus === 'assigned' || d.trackingStatus === 'picked_up') && (
-                              <button
-                                type="button"
-                                disabled={updatingOrder === d.orderNumber}
-                                onClick={() => handleStatusChange(d.orderNumber, 'on_the_way')}
-                                className="px-2.5 py-1 rounded-lg bg-amber-950/50 border border-amber-500/40 text-amber-300 text-[11px] font-semibold cursor-pointer"
-                              >
-                                On Way
-                              </button>
-                            )}
-                            {d.trackingStatus !== 'delivered' && d.trackingStatus !== 'cancelled' && (
-                              <button
-                                type="button"
-                                disabled={updatingOrder === d.orderNumber}
-                                onClick={() => handleStatusChange(d.orderNumber, 'delivered')}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-950/50 border border-emerald-600/40 text-emerald-300 text-[11px] font-semibold inline-flex items-center space-x-1 cursor-pointer disabled:opacity-50"
+                                onClick={() => {
+                                  setOtpInput('');
+                                  setOtpModalTarget(d);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-950/50 border border-emerald-600/40 text-emerald-300 text-[11px] font-semibold inline-flex items-center space-x-1 cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3 h-3" />
                                 <span>Mark Delivered</span>
@@ -739,32 +740,34 @@ export const DeliveryManagement: React.FC = () => {
 
               <div>
                 <label className="block text-beige mb-1 font-medium">Order Number *</label>
-                {deliveryOrders.length > 0 && (
-                  <select
-                    value={deliveryOrders.some((o) => o.orderNumber === assignForm.orderNumber) ? assignForm.orderNumber : ''}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setAssignForm({ ...assignForm, orderNumber: e.target.value });
-                      }
-                    }}
-                    className="w-full mb-2 px-3 py-2 rounded-xl bg-charcoal border border-gold/40 text-warmwhite focus:border-gold focus:outline-none"
-                  >
-                    <option value="">-- Select active delivery order --</option>
-                    {deliveryOrders.map((o) => (
-                      <option key={o.id || o.orderNumber} value={o.orderNumber}>
-                        {o.orderNumber} — {o.customerName || 'Guest'} ({o.orderStatus})
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. HST-26-001"
-                  value={assignForm.orderNumber}
-                  onChange={(e) => setAssignForm({ ...assignForm, orderNumber: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-gold font-mono focus:border-gold focus:outline-none"
-                />
+                {lockedOrderNumber ? (
+                  <div className="w-full px-3 py-2.5 rounded-xl bg-gold/10 border border-gold/40 text-gold font-mono font-bold text-xs flex items-center justify-between">
+                    <span>{lockedOrderNumber}</span>
+                    <span className="text-[10px] font-sans uppercase tracking-wider text-beige-muted">Locked</span>
+                  </div>
+                ) : (() => {
+                  const assignedSet = new Set(deliveries.map((d) => d.orderNumber));
+                  const unassignedEligible = deliveryOrders.filter((o) => !assignedSet.has(o.orderNumber));
+                  return unassignedEligible.length > 0 ? (
+                    <select
+                      required
+                      value={unassignedEligible.some((o) => o.orderNumber === assignForm.orderNumber) ? assignForm.orderNumber : ''}
+                      onChange={(e) => setAssignForm({ ...assignForm, orderNumber: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-charcoal border border-gold/40 text-warmwhite focus:border-gold focus:outline-none"
+                    >
+                      <option value="">-- Select confirmed unassigned order --</option>
+                      {unassignedEligible.map((o) => (
+                        <option key={o.id || o.orderNumber} value={o.orderNumber}>
+                          {o.orderNumber} — {o.customerName || 'Guest'} ({o.orderStatus.replace(/_/g, ' ')})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="w-full px-3 py-2.5 rounded-xl bg-charcoal border border-charcoal-border text-beige-muted text-[11px]">
+                      No confirmed unassigned delivery orders available. Confirm an order first.
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

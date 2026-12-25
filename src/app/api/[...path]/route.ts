@@ -42,7 +42,7 @@ async function proxyHandler(
       headers,
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(30000),
       redirect: "manual",
     });
 
@@ -68,13 +68,15 @@ async function proxyHandler(
     });
   } catch (error: any) {
     console.error("API Proxy Error:", error);
-    const detail = error?.cause?.code || error?.message || "Backend service unreachable";
+    const isTimeout = error?.name === "TimeoutError" || error?.name === "AbortError";
     return NextResponse.json(
       {
         success: false,
-        message: `Backend proxy error (${detail}). Please check ${backendUrl}.`,
+        message: isTimeout
+          ? "Server is taking longer than expected to respond. Please try again in a few seconds."
+          : "Unable to connect to the server right now. Please try again shortly.",
       },
-      { status: 502 },
+      { status: isTimeout ? 504 : 502 },
     );
   }
 }

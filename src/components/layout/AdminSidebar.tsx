@@ -33,7 +33,7 @@ import {
   Landmark,
 } from 'lucide-react';
 import { AdminUser } from '../../types';
-import { isStaffRole } from '../../services/apiClient';
+import { getRoleDisplayLabel, isManagerRole } from '../../services/apiClient';
 
 interface AdminSidebarProps {
   user: AdminUser | null;
@@ -70,7 +70,7 @@ const navItems = [
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({ user, isOpen, onClose, onLogout }) => {
   const pathname = usePathname() || '';
-  const isStaff = isStaffRole(user?.role);
+  const isStaff = isManagerRole(user?.role);
   const visibleNavItems = isStaff ? navItems.filter((item) => item.staffAllowed) : navItems;
 
   return (
@@ -104,7 +104,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ user, isOpen, onClos
                   HESTIIA
                 </span>
                 <span className="text-[9px] uppercase tracking-widest text-gold font-semibold">
-                  {isStaff ? 'Staff Operations' : 'Admin System'}
+                  {isStaff ? 'Manager Operations' : 'Owner System'}
                 </span>
               </div>
             </Link>
@@ -154,9 +154,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ user, isOpen, onClos
                 {user?.name ? user.name.charAt(0).toUpperCase() : 'A'}
               </div>
               <div className="truncate">
-                <div className="text-xs font-semibold text-warmwhite truncate">{user?.name || 'Administrator'}</div>
+                <div className="text-xs font-semibold text-warmwhite truncate">{user?.name || 'Owner'}</div>
                 <div className="text-[10px] text-gold uppercase tracking-wider font-semibold">
-                  {user?.role?.toUpperCase() || 'STAFF'}
+                  {getRoleDisplayLabel(user?.role).toUpperCase()}
                 </div>
               </div>
             </div>

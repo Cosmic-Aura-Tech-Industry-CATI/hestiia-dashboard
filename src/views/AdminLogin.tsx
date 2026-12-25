@@ -15,10 +15,16 @@ import {
   Mail,
   KeyRound,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
-import { saveAuthSession } from '../services/apiClient';
+import {
+  AUTH_STORAGE_KEYS,
+  getAuthToken,
+  isManagerRole,
+  isTokenValid,
+  refreshAuthToken,
+  saveAuthSession,
+} from '../services/apiClient';
 
 type LoginStep = 'CREDENTIALS' | 'OTP_VERIFY' | 'FORGOT_REQUEST' | 'FORGOT_RESET' | 'FORGOT_SUCCESS';
 type LoginMode = 'admin' | 'staff';
@@ -43,7 +49,6 @@ export const AdminLogin: React.FC = () => {
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [resendCooldown, setResendCooldown] = useState<number>(0);
   const [isResending, setIsResending] = useState<boolean>(false);
-  const [devOtpNotification, setDevOtpNotification] = useState<string | null>(null);
 
   // Forgot Password State
   const [forgotInput, setForgotInput] = useState('');
@@ -57,6 +62,36 @@ export const AdminLogin: React.FC = () => {
   // Refs for individual OTP input boxes
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const resetOtpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  // Instant auto-login: if a valid access token or refresh token exists (and session wasn't explicitly expired),
+  // restore session silently and jump straight to the dashboard in <300ms without re-entering OTP.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expired') === 'true') {
+      setErrorMessage('Your session expired. Please sign in again.');
+      return;
+    }
+
+    const token = getAuthToken();
+    if (isTokenValid(token, 30_000)) {
+      router.replace('/admin/dashboard');
+      return;
+    }
+
+    const hasRefreshToken = Boolean(localStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN));
+    if (hasRefreshToken) {
+      refreshAuthToken()
+        .then((freshToken) => {
+          if (freshToken) {
+            router.replace('/admin/dashboard');
+          }
+        })
+        .catch(() => {
+          // Invalid/revoked refresh token — stay on login page cleanly
+        });
+    }
+  }, [router]);
 
   // Timer countdown effect for resend cooldown
   useEffect(() => {
@@ -93,7 +128,6 @@ export const AdminLogin: React.FC = () => {
     setIsLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
-    setDevOtpNotification(null);
 
     try {
       const res =
@@ -108,13 +142,10 @@ export const AdminLogin: React.FC = () => {
         setMaskedEmail(res.maskedEmail || emailToUse);
         setResendCooldown(res.resendCooldownSeconds || res.expiresInSeconds || 60);
         setOtpDigits(['', '', '', '', '', '']);
-        if (res.devOtp) {
-          setDevOtpNotification(res.devOtp);
-        }
         setStep('OTP_VERIFY');
       } else if ((res.token || res.accessToken) && res.user) {
-        if (loginMode === 'staff' && (res.user.role || '').toUpperCase() !== 'STAFF') {
-          setErrorMessage('This account is not a staff account. Please use Admin login.');
+        if (loginMode === 'staff' && !isManagerRole(res.user.role)) {
+          setErrorMessage('This account is not a Manager account. Please switch to Owner login.');
           return;
         }
         const token = res.token || res.accessToken!;
@@ -216,8 +247,8 @@ export const AdminLogin: React.FC = () => {
           : await adminApi.verifyOtp(payload);
 
       if (res.success && (res.token || res.accessToken)) {
-        if (loginMode === 'staff' && (res.user?.role || '').toUpperCase() !== 'STAFF') {
-          setErrorMessage('This account is not a staff account. Please use Admin login.');
+        if (loginMode === 'staff' && !isManagerRole(res.user?.role)) {
+          setErrorMessage('This account is not a Manager account. Please switch to Owner login.');
           return;
         }
         const token = res.token || res.accessToken!;
@@ -250,9 +281,6 @@ export const AdminLogin: React.FC = () => {
           : await adminApi.resendOtp(payload);
       setResendCooldown(res.resendCooldownSeconds || res.expiresInSeconds || 60);
       setSuccessMessage(res.message || 'A fresh verification code has been dispatched.');
-      if (res.devOtp) {
-        setDevOtpNotification(res.devOtp);
-      }
       setOtpDigits(['', '', '', '', '', '']);
       otpInputRefs.current[0]?.focus();
     } catch (err: any) {
@@ -268,14 +296,13 @@ export const AdminLogin: React.FC = () => {
   const handleForgotRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!forgotInput.trim()) {
-      setErrorMessage('Please enter your staff username or registered email address.');
+      setErrorMessage('Please enter your Owner or Manager username or registered email address.');
       return;
     }
 
     setIsLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
-    setDevOtpNotification(null);
 
     try {
       const res = await adminApi.forgotPassword({ emailOrUsername: forgotInput.trim() });
@@ -288,9 +315,6 @@ export const AdminLogin: React.FC = () => {
         setResetOtpDigits(['', '', '', '', '', '']);
         setNewPassword('');
         setConfirmPassword('');
-        if (res.devOtp) {
-          setDevOtpNotification(res.devOtp);
-        }
         setStep('FORGOT_RESET');
       } else {
         setErrorMessage(res.message || 'Failed to request password reset.');
@@ -374,32 +398,9 @@ export const AdminLogin: React.FC = () => {
             HESTIIA RESTAURANT
           </h1>
           <p className="text-[11px] text-gold font-semibold uppercase tracking-[0.2em] mt-1 drop-shadow-sm">
-            DIMISI Technologies Admin &amp; Staff Portal
+            DIMISI Technologies Owner &amp; Manager Portal
           </p>
         </div>
-
-        {/* Dev OTP Notification Pill (Local dev testing helper) */}
-        {devOtpNotification && (
-          <div className="mb-4 p-3 rounded-2xl bg-gold/10 border border-gold/30 text-gold-light text-xs flex items-center justify-between backdrop-blur-md animate-fade-in shadow-lg">
-            <div className="flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-gold flex-shrink-0 animate-spin" />
-              <span>
-                Dev Demo OTP: <strong className="font-mono text-sm tracking-widest text-gold">{devOtpNotification}</strong>
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const digits = devOtpNotification.split('');
-                if (step === 'OTP_VERIFY') setOtpDigits(digits);
-                if (step === 'FORGOT_RESET') setResetOtpDigits(digits);
-              }}
-              className="px-2 py-0.5 rounded-lg bg-gold/20 hover:bg-gold/30 text-[10px] font-bold uppercase tracking-wider text-gold transition-colors"
-            >
-              Fill Code
-            </button>
-          </div>
-        )}
 
         {/* Global Error Banner */}
         {errorMessage && (
@@ -432,7 +433,7 @@ export const AdminLogin: React.FC = () => {
                     : 'text-beige-muted hover:text-warmwhite'
                 }`}
               >
-                Admin
+                Owner
               </button>
               <button
                 type="button"
@@ -443,28 +444,28 @@ export const AdminLogin: React.FC = () => {
                     : 'text-beige-muted hover:text-warmwhite'
                 }`}
               >
-                Staff
+                Manager
               </button>
             </div>
 
             <div className="mb-6">
               <h2 className="font-serif text-xl font-semibold text-warmwhite flex items-center space-x-2">
-                <span>{loginMode === 'staff' ? 'Staff Sign In' : 'Authorized Sign In'}</span>
+                <span>{loginMode === 'staff' ? 'Manager Sign In' : 'Owner Sign In'}</span>
                 <span className="px-2 py-0.5 text-[10px] font-sans font-bold bg-gold/15 text-gold border border-gold/30 rounded-full uppercase tracking-wider">
                   2-Step
                 </span>
               </h2>
               <p className="text-xs text-beige mt-1">
                 {loginMode === 'staff'
-                  ? 'Enter your staff credentials. A secure verification code will be dispatched to your registered email.'
-                  : 'Enter your credentials. A secure verification code will be dispatched to your registered email.'}
+                  ? 'Enter your Manager credentials. A secure verification code will be sent to your registered email.'
+                  : 'Enter your Owner credentials. A secure verification code will be sent to your registered email.'}
               </p>
             </div>
 
             <form onSubmit={handleCredentialSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-beige mb-1.5">
-                  {loginMode === 'staff' ? 'Staff Username or Email' : 'Username or Staff Email'}
+                  {loginMode === 'staff' ? 'Manager Username or Email' : 'Owner Username or Email'}
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-beige-muted">
@@ -658,14 +659,14 @@ export const AdminLogin: React.FC = () => {
                 Reset Security Password
               </h2>
               <p className="text-xs text-beige mt-1">
-                Enter your staff username or registered email. We will send a 6-digit password reset code.
+                Enter your Owner or Manager username or registered email. We will send a 6-digit password reset code.
               </p>
             </div>
 
             <form onSubmit={handleForgotRequestSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-beige mb-1.5">
-                  Staff Username or Email
+                  Username or Registered Email
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-beige-muted">
@@ -676,7 +677,7 @@ export const AdminLogin: React.FC = () => {
                     required
                     value={forgotInput}
                     onChange={(e) => setForgotInput(e.target.value)}
-                    placeholder="admin@hestiia.com or admin"
+                    placeholder="owner@hestiia.com or username"
                     className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-charcoal/70 border border-charcoal-border text-warmwhite text-xs placeholder-beige-muted focus:border-gold focus:ring-1 focus:ring-gold/40 focus:outline-none transition-all backdrop-blur-md"
                   />
                 </div>
