@@ -16,7 +16,14 @@ export class ApiError extends Error {
 }
 
 let isRefreshing = false;
-let refreshSubscribers: ((newToken: string) => void)[] = [];
+// Queue both resolve & reject so waiting requests never hang if token refresh fails
+let refreshSubscribers: Array<{
+  resolve: (newToken: string) => void;
+  reject: (err: Error) => void;
+}> = [];
+
+const DEFAULT_TIMEOUT_MS = 25_000;
+const REFRESH_BUFFER_MS = 2 * 60 * 1000; // Silently refresh when < 2 min remain
 
 interface CacheEntry<T = any> {
   data: T;
@@ -48,12 +55,46 @@ export function invalidateApiCache(prefix?: string) {
 }
 
 function onTokenRefreshed(newToken: string) {
-  refreshSubscribers.forEach((cb) => cb(newToken));
+  refreshSubscribers.forEach(({ resolve }) => resolve(newToken));
   refreshSubscribers = [];
 }
 
-function addRefreshSubscriber(cb: (newToken: string) => void) {
-  refreshSubscribers.push(cb);
+function onTokenRefreshFailed(err: Error) {
+  refreshSubscribers.forEach(({ reject }) => reject(err));
+  refreshSubscribers = [];
+}
+
+function addRefreshSubscriber(resolve: (newToken: string) => void, reject: (err: Error) => void) {
+  refreshSubscribers.push({ resolve, reject });
+}
+
+/**
+ * Safely decodes the JWT `exp` claim (in ms) on the client without verifying signature.
+ * Used purely for proactive silent token refresh before a 401 happens.
+ */
+export function getTokenExpiryMs(token: string | null): number | null {
+  if (!token) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = JSON.parse(atob(base64));
+    return typeof json?.exp === 'number' ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isTokenValid(token: string | null, bufferMs = 0): boolean {
+  const expMs = getTokenExpiryMs(token);
+  if (!expMs) return false;
+  return expMs - bufferMs > Date.now();
+}
+
+export function isTokenExpiringSoon(token: string | null, bufferMs = REFRESH_BUFFER_MS): boolean {
+  const expMs = getTokenExpiryMs(token);
+  if (!expMs) return false;
+  return expMs - Date.now() <= bufferMs;
 }
 
 export const AUTH_STORAGE_KEYS = {
@@ -97,14 +138,122 @@ export function getCachedAuthUser<T = any>(): T | null {
 }
 
 export function isStaffRole(role?: string): boolean {
-  return (role || '').toUpperCase() === 'STAFF';
+  const upper = (role || '').toUpperCase().trim();
+  return upper === 'STAFF' || upper === 'MANAGER';
+}
+
+export function isManagerRole(role?: string): boolean {
+  return isStaffRole(role);
+}
+
+/**
+ * Maps internal/legacy role strings to user-facing display labels:
+ * - 'ADMIN' | 'OWNER' | 'SUPERADMIN' -> 'Owner'
+ * - 'STAFF' | 'MANAGER'              -> 'Manager'
+ */
+export function getRoleDisplayLabel(role?: string): 'Owner' | 'Manager' {
+  return isManagerRole(role) ? 'Manager' : 'Owner';
+}
+
+function normalizeNetworkError(err: any): ApiError {
+  if (err instanceof ApiError) return err;
+  const name = err?.name || '';
+  const rawMsg = String(err?.message || '').toLowerCase();
+  if (name === 'TimeoutError' || name === 'AbortError' || rawMsg.includes('timed out') || rawMsg.includes('aborted')) {
+    return new ApiError(
+      'Server is taking longer than expected to respond. Please try again in a few seconds.',
+      408
+    );
+  }
+  if (rawMsg.includes('failed to fetch') || rawMsg.includes('networkerror')) {
+    return new ApiError(
+      'Unable to reach the server. Please check your internet connection and try again.',
+      0
+    );
+  }
+  return new ApiError(err?.message || 'Something went wrong. Please try again.', 0);
+}
+
+/**
+ * Single-flight refresh token helper shared by proactive refresh, /login auto-restore, and 401 retry.
+ */
+export async function refreshAuthToken(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  const refreshToken = localStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN);
+  if (!refreshToken) return null;
+
+  if (isRefreshing) {
+    return new Promise<string>((resolve, reject) => {
+      addRefreshSubscriber(resolve, reject);
+    });
+  }
+
+  isRefreshing = true;
+  const baseURL = process.env.NEXT_PUBLIC_API_URL || '/api';
+  const cachedUser = getCachedAuthUser<{ role?: string }>();
+  const refreshEndpoint = isManagerRole(cachedUser?.role)
+    ? '/staff/auth/refresh'
+    : '/admin/auth/refresh';
+
+  try {
+    const refreshRes = await fetch(`${baseURL}${refreshEndpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      signal:
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
+          : undefined,
+    });
+
+    const refreshData = await refreshRes.json().catch(() => ({}));
+    if (refreshRes.ok && (refreshData.accessToken || refreshData.token)) {
+      const newAccessToken: string = refreshData.accessToken || refreshData.token;
+      saveAuthSession({
+        token: newAccessToken,
+        refreshToken: refreshData.refreshToken,
+        user: refreshData.user,
+      });
+      isRefreshing = false;
+      onTokenRefreshed(newAccessToken);
+      return newAccessToken;
+    }
+    throw new ApiError('Your session has expired. Please sign in again.', 401);
+  } catch (err: any) {
+    const apiErr = normalizeNetworkError(err);
+    isRefreshing = false;
+    onTokenRefreshFailed(apiErr);
+    throw apiErr;
+  }
 }
 
 export class ApiClient {
   private static baseURL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
   public static async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-    const token = getAuthToken();
+    const isAuthRoute =
+      endpoint.includes('/auth/login') ||
+      endpoint.includes('/auth/refresh') ||
+      endpoint.includes('/auth/forgot-password') ||
+      endpoint.includes('/auth/reset-password') ||
+      endpoint.includes('/auth/verify-otp') ||
+      endpoint.includes('/auth/resend-otp');
+
+    let token = getAuthToken();
+
+    // Proactive silent refresh before sending request if access token is expired or <2m left
+    if (!isAuthRoute && token && isTokenExpiringSoon(token) && typeof window !== 'undefined') {
+      const hasRefreshToken = Boolean(localStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN));
+      if (hasRefreshToken) {
+        try {
+          const freshToken = await refreshAuthToken();
+          if (freshToken) token = freshToken;
+        } catch {
+          // Fall through; if token is fully expired the server 401 handler below will redirect cleanly
+        }
+      }
+    }
+
     const headers = new Headers(options.headers || {});
 
     if (token) {
@@ -149,88 +298,49 @@ export class ApiClient {
           signal:
             options.signal ||
             (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-              ? AbortSignal.timeout(12000)
+              ? AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
               : undefined),
         });
 
         const data = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-          // Handle 401 Unauthorized for protected endpoints
-          const isAuthRoute =
-            endpoint.includes('/auth/login') ||
-            endpoint.includes('/auth/refresh') ||
-            endpoint.includes('/auth/forgot-password') ||
-            endpoint.includes('/auth/reset-password') ||
-            endpoint.includes('/auth/verify-otp');
-
+          // Handle 401 Unauthorized for protected endpoints via single-flight refreshAuthToken()
           if (res.status === 401 && !isAuthRoute && typeof window !== 'undefined') {
             const refreshToken = localStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN);
 
             if (refreshToken) {
-              // Attempt silent token refresh
-              if (!isRefreshing) {
-                isRefreshing = true;
-                try {
-                  const cachedUser = getCachedAuthUser<{ role?: string }>();
-                  const refreshEndpoint = isStaffRole(cachedUser?.role)
-                    ? '/staff/auth/refresh'
-                    : '/admin/auth/refresh';
-                  const refreshRes = await fetch(`${this.baseURL}${refreshEndpoint}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ refreshToken }),
-                  });
-
-                  const refreshData = await refreshRes.json().catch(() => ({}));
-                  if (refreshRes.ok && (refreshData.accessToken || refreshData.token)) {
-                    const newAccessToken = refreshData.accessToken || refreshData.token;
-                    saveAuthSession({
-                      token: newAccessToken,
-                      refreshToken: refreshData.refreshToken,
-                      user: refreshData.user,
-                    });
-                    isRefreshing = false;
-                    onTokenRefreshed(newAccessToken);
-
-                    // Retry the original failed request with the new token
-                    headers.set('Authorization', `Bearer ${newAccessToken}`);
-                    const retryRes = await fetch(url, { ...options, headers });
-                    const retryData = await retryRes.json().catch(() => ({}));
-                    if (!retryRes.ok) {
-                      throw new ApiError(retryData.message || `Request failed with status ${retryRes.status}`, retryRes.status, retryData);
-                    }
-                    return retryData as T;
-                  } else {
-                    throw new Error('Refresh token invalid');
-                  }
-                } catch {
-                  isRefreshing = false;
-                  refreshSubscribers = [];
-                  clearAuthSession();
-                  if (!window.location.pathname.includes('/login')) {
-                    window.location.href = '/login?expired=true';
-                  }
-                  throw new ApiError('Session expired. Please sign in again.', 401);
+              try {
+                const newAccessToken = await refreshAuthToken();
+                if (!newAccessToken) {
+                  throw new ApiError('Your session has expired. Please sign in again.', 401);
                 }
-              } else {
-                // Queue request while another refresh is in progress
-                return new Promise<T>((resolve, reject) => {
-                  addRefreshSubscriber(async (newToken: string) => {
-                    try {
-                      headers.set('Authorization', `Bearer ${newToken}`);
-                      const retryRes = await fetch(url, { ...options, headers });
-                      const retryData = await retryRes.json().catch(() => ({}));
-                      if (!retryRes.ok) {
-                        reject(new ApiError(retryData.message || `Request failed with status ${retryRes.status}`, retryRes.status, retryData));
-                      } else {
-                        resolve(retryData as T);
-                      }
-                    } catch (e) {
-                      reject(e);
-                    }
-                  });
+                headers.set('Authorization', `Bearer ${newAccessToken}`);
+                const retryRes = await fetch(url, {
+                  ...options,
+                  headers,
+                  signal:
+                    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+                      ? AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
+                      : undefined,
                 });
+                const retryData = await retryRes.json().catch(() => ({}));
+                if (!retryRes.ok) {
+                  throw new ApiError(
+                    retryData.message || `Request failed with status ${retryRes.status}`,
+                    retryRes.status,
+                    retryData
+                  );
+                }
+                return retryData as T;
+              } catch (refreshErr: any) {
+                clearAuthSession();
+                if (!window.location.pathname.includes('/login')) {
+                  window.location.href = '/login?expired=true';
+                }
+                throw refreshErr instanceof ApiError
+                  ? refreshErr
+                  : new ApiError('Your session has expired. Please sign in again.', 401);
               }
             } else {
               // No refresh token available
@@ -257,8 +367,7 @@ export class ApiClient {
 
         return data as T;
       } catch (err: any) {
-        if (err instanceof ApiError) throw err;
-        throw new ApiError(err.message || 'Network error occurred. Please verify backend server is reachable.', 0);
+        throw normalizeNetworkError(err);
       } finally {
         if (isGet) {
           inflightGetRequests.delete(cacheKey);

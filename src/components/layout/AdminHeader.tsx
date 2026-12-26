@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useAutoRefresh } from '../../hooks/useAutoRefresh';
 import { initNotificationAudioUnlock, playNotificationAlertSound } from '../../utils/notificationSound';
 import { AdminUser, NotificationItem, RestaurantSettings } from '../../types';
-import { isStaffRole } from '../../services/apiClient';
+import { getRoleDisplayLabel, isStaffRole } from '../../services/apiClient';
 import { adminApi } from '../../services/adminApi';
 
 interface AdminHeaderProps {
@@ -319,7 +319,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
           <div className="hidden xl:block text-left text-xs">
             <span className="block font-medium text-warmwhite leading-tight">{user?.name}</span>
             <span className="text-[10px] text-gold uppercase tracking-wider font-semibold">
-              {user?.role?.toUpperCase()}
+              {getRoleDisplayLabel(user?.role)}
             </span>
           </div>
         </div>

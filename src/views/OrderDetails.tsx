@@ -490,101 +490,152 @@ export const OrderDetails: React.FC = () => {
         {/* Right Column: Workflow Action Console */}
         <div className="space-y-6">
           {/* Status Transition Control */}
-          {order.fulfillmentType === 'delivery' && (
-            <div className="p-5 rounded-3xl bg-charcoal-card border border-charcoal-border shadow-md space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <h3 className="font-serif text-base font-semibold text-warmwhite flex items-center space-x-2">
-                  <Truck className="w-4 h-4 text-gold" />
-                  <span>Delivery Dispatch</span>
-                </h3>
-                <Link
-                  href="/admin/delivery"
-                  className="text-[11px] font-semibold text-gold hover:underline"
-                >
-                  Open Dispatch Console &rarr;
-                </Link>
-              </div>
-              {deliveryTracking ? (
-                <div className="p-3 rounded-2xl bg-charcoal border border-charcoal-border space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-warmwhite">{deliveryTracking.riderName}</span>
-                    <span className="text-[10px] uppercase font-bold text-gold">
-                      {deliveryTracking.trackingStatus.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-beige">
-                    {deliveryTracking.riderPhone}
-                    {deliveryTracking.vehicleNumber ? ` • ${deliveryTracking.vehicleNumber}` : ''}
-                  </div>
-                  {deliveryTracking.otp && (
-                    <div className="text-[11px] text-emerald-300 font-mono">
-                      Delivery OTP: {deliveryTracking.otp}
+          {(() => {
+            const hasRiderAssigned = Boolean(
+              deliveryTracking?.riderName?.trim() && deliveryTracking?.riderPhone?.trim()
+            );
+            const canAssignRider = ['confirmed', 'preparing', 'ready_for_pickup'].includes(order.orderStatus);
+            const canDispatchDelivery =
+              order.fulfillmentType === 'delivery' &&
+              ['confirmed', 'preparing', 'ready_for_pickup'].includes(order.orderStatus) &&
+              hasRiderAssigned;
+
+            return (
+              <>
+                {order.fulfillmentType === 'delivery' && (
+                  <div className="p-5 rounded-3xl bg-charcoal-card border border-charcoal-border shadow-md space-y-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-serif text-base font-semibold text-warmwhite flex items-center space-x-2">
+                        <Truck className="w-4 h-4 text-gold" />
+                        <span>Delivery Dispatch</span>
+                      </h3>
+                      <Link
+                        href={canAssignRider && !hasRiderAssigned ? `/admin/delivery?assignOrder=${encodeURIComponent(order.orderNumber)}` : '/admin/delivery'}
+                        className="text-[11px] font-semibold text-gold hover:underline"
+                      >
+                        {canAssignRider && !hasRiderAssigned ? 'Assign Rider →' : 'Open Dispatch Console →'}
+                      </Link>
                     </div>
-                  )}
+                    {hasRiderAssigned && deliveryTracking ? (
+                      <div className="p-3 rounded-2xl bg-charcoal border border-charcoal-border space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-warmwhite">{deliveryTracking.riderName}</span>
+                          <span className="text-[10px] uppercase font-bold text-gold">
+                            {deliveryTracking.trackingStatus.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-beige">
+                          {deliveryTracking.riderPhone}
+                          {deliveryTracking.vehicleNumber ? ` • ${deliveryTracking.vehicleNumber}` : ''}
+                        </div>
+                        {deliveryTracking.otp && (
+                          <div className="text-[11px] text-emerald-300 font-mono">
+                            Delivery OTP: {deliveryTracking.otp}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-beige-muted">
+                        {order.orderStatus === 'pending'
+                          ? 'Confirm this order first before assigning a delivery rider.'
+                          : `No rider assigned yet for ${order.orderNumber}. Assign a rider to enable dispatch.`}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="p-6 rounded-3xl bg-charcoal-card border border-gold/40 shadow-xl space-y-4">
+                  <h3 className="font-serif text-lg font-semibold text-warmwhite flex items-center space-x-2">
+                    <Sparkles className="w-4 h-4 text-gold" />
+                    <span>Kitchen Stage Progression</span>
+                  </h3>
+
+                  <p className="text-xs text-beige leading-relaxed">
+                    Advance this order through official fulfillment milestones.
+                  </p>
+
+                  <div className="space-y-2">
+                    {order.orderStatus === 'pending' && (
+                      <button
+                        disabled={isUpdating}
+                        onClick={() => handleUpdateStatus('confirmed')}
+                        className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md cursor-pointer disabled:opacity-50"
+                      >
+                        Accept & Confirm Order
+                      </button>
+                    )}
+
+                    {order.fulfillmentType === 'delivery' &&
+                      ['confirmed', 'preparing', 'ready_for_pickup'].includes(order.orderStatus) && (
+                        <>
+                          <button
+                            disabled={isUpdating || !canDispatchDelivery}
+                            onClick={() => handleUpdateStatus('out_for_delivery')}
+                            title={!hasRiderAssigned ? 'Assign a delivery rider first' : 'Dispatch order'}
+                            className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs uppercase tracking-wider transition-all shadow-md ${
+                              canDispatchDelivery
+                                ? 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                                : 'bg-charcoal border border-charcoal-border text-beige-muted cursor-not-allowed opacity-60'
+                            }`}
+                          >
+                            Dispatch with Delivery Partner
+                          </button>
+                          {!hasRiderAssigned && (
+                            <p className="text-[11px] text-amber-300/90 text-center">
+                              Assign a delivery rider first to enable dispatch.{' '}
+                              <Link
+                                href={`/admin/delivery?assignOrder=${encodeURIComponent(order.orderNumber)}`}
+                                className="underline font-semibold text-gold"
+                              >
+                                Assign Rider →
+                              </Link>
+                            </p>
+                          )}
+                        </>
+                      )}
+
+                    {order.fulfillmentType !== 'delivery' &&
+                      ['confirmed', 'preparing'].includes(order.orderStatus) && (
+                        <button
+                          disabled={isUpdating}
+                          onClick={() => handleUpdateStatus('ready_for_pickup')}
+                          className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md cursor-pointer disabled:opacity-50"
+                        >
+                          Mark Ready for Pickup
+                        </button>
+                      )}
+
+                    {order.orderStatus === 'out_for_delivery' && (
+                      <div className="w-full py-2.5 px-3 rounded-xl bg-indigo-950/50 border border-indigo-500/40 text-indigo-300 font-semibold text-xs text-center">
+                        Out for Delivery — Track in Dispatch Console
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handlePrintReceipt}
+                      className="w-full py-2.5 px-3 rounded-xl bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Receipt</span>
+                    </button>
+                  </div>
+
+                  {/* Note input */}
+                  <div className="pt-2">
+                    <label className="block text-[11px] text-beige-muted mb-1 font-medium">Add Optional Milestone Note</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Assigned to delivery captain Ramesh"
+                      value={statusNote}
+                      onChange={(e) => setStatusNote(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl bg-charcoal border border-charcoal-border text-xs text-warmwhite focus:border-gold focus:outline-none"
+                    />
+                  </div>
                 </div>
-              ) : (
-                <p className="text-[11px] text-beige-muted">
-                  No rider assigned yet. Use the Dispatch Console to assign a rider for {order.orderNumber}.
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="p-6 rounded-3xl bg-charcoal-card border border-gold/40 shadow-xl space-y-4">
-            <h3 className="font-serif text-lg font-semibold text-warmwhite flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-gold" />
-              <span>Kitchen Stage Progression</span>
-            </h3>
-
-            <p className="text-xs text-beige leading-relaxed">
-              Advance this order through official fulfillment milestones.
-            </p>
-
-            <div className="space-y-2">
-              {order.orderStatus === 'pending' && (
-                <button
-                  disabled={isUpdating}
-                  onClick={() => handleUpdateStatus('confirmed')}
-                  className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md"
-                >
-                  Accept & Confirm Order
-                </button>
-              )}
-
-              {['pending', 'confirmed', 'preparing'].includes(order.orderStatus) && (
-                <button
-                  disabled={isUpdating}
-                  onClick={() =>
-                    handleUpdateStatus(order.fulfillmentType === 'delivery' ? 'out_for_delivery' : 'ready_for_pickup')
-                  }
-                  className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs uppercase tracking-wider transition-all shadow-md"
-                >
-                  {order.fulfillmentType === 'delivery' ? 'Dispatch with Delivery Partner' : 'Mark Ready for Pickup'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handlePrintReceipt}
-                className="w-full py-2.5 px-3 rounded-xl bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center space-x-1.5"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print Receipt</span>
-              </button>
-            </div>
-
-            {/* Note input */}
-            <div className="pt-2">
-              <label className="block text-[11px] text-beige-muted mb-1 font-medium">Add Optional Milestone Note</label>
-              <input
-                type="text"
-                placeholder="e.g. Assigned to delivery captain Ramesh"
-                value={statusNote}
-                onChange={(e) => setStatusNote(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-xl bg-charcoal border border-charcoal-border text-xs text-warmwhite focus:border-gold focus:outline-none"
-              />
-            </div>
-          </div>
+              </>
+            );
+          })()}
 
           {/* Payment Reconciliation Card */}
           <div className="p-6 rounded-3xl bg-charcoal-card border border-charcoal-border shadow-md space-y-4 text-xs">
