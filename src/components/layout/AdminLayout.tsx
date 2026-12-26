@@ -9,8 +9,11 @@ import {
   clearAuthSession,
   getAuthToken,
   getCachedAuthUser,
-  isStaffRole,
+  isManagerRole,
+  isTokenExpiringSoon,
+  refreshAuthToken,
   saveAuthSession,
+  AUTH_STORAGE_KEYS,
 } from '../../services/apiClient';
 import { AdminUser, RestaurantSettings } from '../../types';
 import { LoadingState } from '../common/LoadingState';
@@ -38,7 +41,10 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     const token = getAuthToken();
-    if (!token) {
+    const hasRefreshToken =
+      typeof window !== 'undefined' && Boolean(localStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN));
+
+    if (!token && !hasRefreshToken) {
       router.replace('/login');
       return;
     }
@@ -57,21 +63,36 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
 
     const lastVerified = Number(sessionStorage.getItem('hestiia_session_verified_at') || '0');
-    const recentlyVerified = Boolean(cachedUser && Date.now() - lastVerified < 60_000);
+    const recentlyVerified = Boolean(cachedUser && token && !isTokenExpiringSoon(token, 60_000) && Date.now() - lastVerified < 60_000);
 
     const fetchRoleSettings = (role?: string) =>
-      isStaffRole(role)
+      isManagerRole(role)
         ? adminApi.getPublicSettings().catch(() => null)
         : adminApi.getSettings().catch(() => null);
 
     if (!recentlyVerified) {
-      // Verify session and fetch settings in parallel
-      const meRequest = isStaffRole(cachedUser?.role) ? adminApi.staffGetMe() : adminApi.getMe();
-      Promise.all([meRequest, fetchRoleSettings(cachedUser?.role)])
+      // If access token is missing/expired but refreshToken exists, silently restore session first
+      const ensureToken =
+        !token || isTokenExpiringSoon(token, 60_000)
+          ? refreshAuthToken().catch(() => token)
+          : Promise.resolve(token);
+
+      ensureToken
+        .then((activeToken) => {
+          if (!activeToken) {
+            throw new Error('No active session');
+          }
+          const meRequest = isManagerRole(cachedUser?.role) ? adminApi.staffGetMe() : adminApi.getMe();
+          return Promise.all([meRequest, fetchRoleSettings(cachedUser?.role)]);
+        })
         .then(([meRes, settingsRes]) => {
           if (meRes.success && meRes.user) {
             setUser(meRes.user);
-            saveAuthSession({ token, user: meRes.user });
+            // Always read the latest token from storage so a background refresh is never overwritten
+            const latestToken = getAuthToken() || token || '';
+            if (latestToken) {
+              saveAuthSession({ token: latestToken, user: meRes.user });
+            }
             try {
               sessionStorage.setItem('hestiia_session_verified_at', String(Date.now()));
             } catch {}
@@ -95,12 +116,23 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
         })
         .catch(() => {
           clearAuthSession();
-          router.replace('/login');
+          router.replace('/login?expired=true');
         })
         .finally(() => {
           setIsLoading(false);
         });
     }
+
+    // Proactively refresh token when user switches back to this browser tab
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        const currentToken = getAuthToken();
+        if (currentToken && isTokenExpiringSoon(currentToken)) {
+          refreshAuthToken().catch(() => {});
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const handleSettingsUpdated = (e: Event) => {
       const customEvent = e as CustomEvent<RestaurantSettings>;
@@ -113,19 +145,20 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     window.addEventListener('hestiia:settings-updated', handleSettingsUpdated);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('hestiia:settings-updated', handleSettingsUpdated);
     };
   }, [router]);
 
   useEffect(() => {
-    if (isStaffRole(user?.role) && pathname && STAFF_RESTRICTED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+    if (isManagerRole(user?.role) && pathname && STAFF_RESTRICTED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
       router.replace('/admin/dashboard');
     }
   }, [user?.role, pathname, router]);
 
   const handleLogout = async () => {
     try {
-      if (isStaffRole(user?.role)) {
+      if (isManagerRole(user?.role)) {
         await adminApi.staffLogout();
       } else {
         await adminApi.logout();

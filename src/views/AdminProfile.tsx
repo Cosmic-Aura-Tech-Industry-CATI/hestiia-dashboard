@@ -22,6 +22,7 @@ import { AdminUser } from '../types';
 import { PageHeader } from '../components/common/PageHeader';
 import { LoadingState } from '../components/common/LoadingState';
 import { useToast } from '../components/common/ToastContext';
+import { getRoleDisplayLabel } from '../services/apiClient';
 
 export const AdminProfile: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
@@ -140,7 +141,7 @@ export const AdminProfile: React.FC = () => {
         setNewStaffPassword('');
       }
     } catch (err: any) {
-      error(err.message || 'Failed to create staff user.');
+      error(err.message || 'Failed to create Manager account.');
     } finally {
       setIsCreatingUser(false);
     }
@@ -170,7 +171,7 @@ export const AdminProfile: React.FC = () => {
       return;
     }
 
-    if (!confirm(`Are you sure you want to delete staff account '${user.name}' (${user.email})?`)) {
+    if (!confirm(`Are you sure you want to delete Manager account '${user.name}' (${user.email})?`)) {
       return;
     }
 
@@ -178,11 +179,11 @@ export const AdminProfile: React.FC = () => {
       setUpdatingUserId(user.id);
       const res = await adminApi.deleteUser(user.id);
       if (res.success) {
-        success(res.message || 'Staff account deleted.');
+        success(res.message || 'Manager account deleted.');
         setTeamUsers((prev) => prev.filter((u) => u.id !== user.id));
       }
     } catch (err: any) {
-      error(err.message || 'Failed to delete staff account.');
+      error(err.message || 'Failed to delete Manager account.');
     } finally {
       setUpdatingUserId(null);
     }
@@ -195,8 +196,8 @@ export const AdminProfile: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Administrative Security & Staff Roster"
-        subtitle="Manage personal access credentials, role authorizations, and staff team accounts"
+        title="Owner Security & Manager Roster"
+        subtitle="Manage personal access credentials, role authorizations, and Manager team accounts"
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -209,7 +210,7 @@ export const AdminProfile: React.FC = () => {
             <div>
               <h2 className="font-serif text-xl font-bold text-warmwhite">{currentUser.name}</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-gold/15 border border-gold/40 text-gold uppercase text-[10px] font-bold tracking-wider inline-block mt-1">
-                {formatRole(currentUser.role)}
+                {getRoleDisplayLabel(currentUser.role)}
               </span>
             </div>
           </div>
