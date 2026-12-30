@@ -223,7 +223,7 @@ export const CustomersManagement: React.FC = () => {
       <div className="space-y-6">
         <PageHeader
           title="Customer Directory & Order History"
-          subtitle="Track patron loyalty, dining frequency, lifetime spending and order archives"
+          subtitle="Track patron activity, dining frequency, lifetime spending and order archives"
         />
         <div className="p-8 rounded-3xl bg-charcoal-card border border-charcoal-border text-center space-y-2">
           <Lock className="w-8 h-8 text-gold mx-auto" />
@@ -240,7 +240,7 @@ export const CustomersManagement: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Customer Directory & Order History"
-        subtitle="Track patron loyalty, dining frequency, lifetime spending and order archives"
+        subtitle="Track patron activity, dining frequency, lifetime spending and order archives"
         action={
           <button
             type="button"
