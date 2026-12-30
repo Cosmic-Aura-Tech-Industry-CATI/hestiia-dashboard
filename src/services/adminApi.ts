@@ -27,9 +27,6 @@ import {
   AuditLogEntry,
   AuditStats,
   AuditLogQuery,
-  Offer,
-  OfferCounts,
-  OfferValidationResult,
   ProcessedUploadResult,
   MultipleUploadResult,
   UploadStorageStats,
@@ -48,10 +45,7 @@ import {
   DeliveryZone,
   DeliveryRider,
   DeliveryAssignment,
-  LoyaltyProfileResponse,
-  LoyaltyStats,
   PaymentReconciliationReport,
-  PricingRule,
   BillQuoteBreakdown,
   StaffMember,
   StaffShift,
@@ -631,41 +625,6 @@ export const adminApi = {
     return ApiClient.delete<{ success: boolean; message: string }>(`/promotions/admin/${id}`);
   },
 
-  // Offers & Coupon Codes
-  getOffers: async (params?: { search?: string; isActive?: string; page?: number; limit?: number }) => {
-    const qs = buildQueryString(params);
-    const res = await ApiClient.get<{
-      success: boolean;
-      offers: Offer[];
-      pagination: { total: number; page: number; limit: number; totalPages: number };
-      counts: OfferCounts;
-    }>(`/offers/admin/all${qs}`);
-    if (res.success && Array.isArray(res.offers)) {
-      res.offers = res.offers.map((o) => ({ ...o, id: o.id || o._id || o.code }));
-    }
-    return res;
-  },
-  createOffer: async (offer: Partial<Offer>) => {
-    const res = await ApiClient.post<{ success: boolean; offer: Offer; message: string }>('/offers', offer);
-    if (res.offer) {
-      res.offer = { ...res.offer, id: res.offer.id || res.offer._id || res.offer.code };
-    }
-    return res;
-  },
-  updateOffer: async (id: string, updates: Partial<Offer>) => {
-    const res = await ApiClient.patch<{ success: boolean; offer: Offer; message: string }>(`/offers/${id}`, updates);
-    if (res.offer) {
-      res.offer = { ...res.offer, id: res.offer.id || res.offer._id || res.offer.code };
-    }
-    return res;
-  },
-  deleteOffer: async (id: string) => {
-    return ApiClient.delete<{ success: boolean; message: string }>(`/offers/${id}`);
-  },
-  validateOffer: async (payload: { code: string; subtotal: number; fulfillmentType: string }) => {
-    return ApiClient.post<OfferValidationResult>('/offers/validate', payload);
-  },
-
   // Gallery Management (Official Photos, Sections, Customer Moderation)
   getGalleryPhotos: async (params?: {
     section?: string;
@@ -1219,71 +1178,11 @@ export const adminApi = {
     );
   },
 
-  // Loyalty & Dining Club CRM
-  getLoyaltyStats: async () => {
-    return ApiClient.get<{ success: boolean; stats: LoyaltyStats }>('/loyalty/stats');
-  },
-  getCustomerLoyaltyProfile: async (idOrPhone: string) => {
-    return ApiClient.get<LoyaltyProfileResponse>(
-      `/loyalty/customer/${encodeURIComponent(idOrPhone.trim())}`
-    );
-  },
-  adjustLoyaltyPoints: async (payload: {
-    phone: string;
-    points: number;
-    reason: string;
-    customerName?: string;
-  }) => {
-    return ApiClient.post<{
-      success: boolean;
-      phone: string;
-      adjustedPoints: number;
-      newBalance: number;
-      tier: string;
-      reason: string;
-      message?: string;
-    }>('/loyalty/adjust', payload);
-  },
-
-  // Dynamic Pricing & Tax Engine
-  getPricingRules: async () => {
-    const res = await ApiClient.get<{ success: boolean; count: number; rules: PricingRule[] }>(
-      '/pricing/admin/rules'
-    );
-    return {
-      ...res,
-      rules: (res.rules || []).map((r) => ({ ...r, id: r.id || r._id || '' })),
-    };
-  },
-  createPricingRule: async (payload: Partial<PricingRule>) => {
-    const res = await ApiClient.post<{ success: boolean; rule: PricingRule; message?: string }>(
-      '/pricing/rules',
-      payload
-    );
-    if (res.rule) {
-      res.rule = { ...res.rule, id: res.rule.id || res.rule._id || '' };
-    }
-    return res;
-  },
-  updatePricingRule: async (id: string, payload: Partial<PricingRule>) => {
-    const res = await ApiClient.patch<{ success: boolean; rule: PricingRule; message?: string }>(
-      `/pricing/rules/${id}`,
-      payload
-    );
-    if (res.rule) {
-      res.rule = { ...res.rule, id: res.rule.id || res.rule._id || id };
-    }
-    return res;
-  },
-  deletePricingRule: async (id: string) => {
-    return ApiClient.delete<{ success: boolean; message?: string }>(`/pricing/rules/${id}`);
-  },
+  // Dynamic Pricing & Bill Quote Simulator
   calculatePricingQuote: async (payload: {
     items: Array<{ name: string; price: number; quantity: number }>;
     fulfillmentType?: 'delivery' | 'dine-in' | 'pickup';
-    couponCode?: string;
     pincode?: string;
-    loyaltyPointsToRedeem?: number;
   }) => {
     return ApiClient.post<BillQuoteBreakdown & { success?: boolean }>('/pricing/calculate', payload);
   },

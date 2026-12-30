@@ -468,7 +468,7 @@ export const Reports: React.FC = () => {
               <div className="text-xl font-serif font-bold text-amber-300 mt-1">
                 -₹{totalDiscounts.toLocaleString('en-IN')}
               </div>
-              <span className="text-[10px] text-beige-muted">Coupons and specials applied</span>
+              <span className="text-[10px] text-beige-muted">Promotional specials applied</span>
             </div>
             <div className="p-4 rounded-2xl bg-charcoal-card border border-charcoal-border">
               <span className="text-[11px] text-emerald-400 uppercase tracking-wider font-semibold">Net Invoiced Sales</span>

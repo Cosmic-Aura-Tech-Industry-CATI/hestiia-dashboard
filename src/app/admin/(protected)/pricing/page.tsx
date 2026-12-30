@@ -1,5 +1,5 @@
-import { PricingManagement } from '@/views/PricingManagement';
+import { redirect } from 'next/navigation';
 
 export default function PricingPage() {
-  return <PricingManagement />;
+  redirect('/admin/settings#pricing');
 }

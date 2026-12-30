@@ -328,7 +328,12 @@ export interface RestaurantSettings {
   currency: string;
   currencySymbol: string;
   taxRatePercent: number;
+  packagingCharge?: number;
   deliveryFee: number;
+  freeDeliveryRadiusKm?: number;
+  extraKmDeliveryCharge?: number;
+  roadDistanceMultiplier?: number;
+  serviceChargePercent?: number;
   minOrderValue: number;
   orderAcceptanceEnabled: boolean;
   tableReservationEnabled: boolean;
@@ -371,50 +376,6 @@ export interface AuditLogQuery {
   user?: string;
   startDate?: string;
   endDate?: string;
-}
-
-export type OfferDiscountType = 'percentage' | 'fixed' | 'free_shipping';
-export type OfferFulfillmentType = 'delivery' | 'dine-in' | 'pickup';
-
-export interface Offer {
-  id: string;
-  _id?: string;
-  code: string;
-  title: string;
-  description?: string;
-  discountType: OfferDiscountType;
-  discountValue: number;
-  maxDiscountAmount?: number;
-  minOrderValue: number;
-  startDate?: string;
-  endDate?: string;
-  usageLimit?: number;
-  usedCount: number;
-  perUserLimit: number;
-  applicableFulfillment: OfferFulfillmentType[];
-  displayOnBanner: boolean;
-  bannerText?: string;
-  isActive: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface OfferCounts {
-  total: number;
-  active: number;
-  inactive: number;
-}
-
-export interface OfferValidationResult {
-  success?: boolean;
-  valid: boolean;
-  code: string;
-  discountType: OfferDiscountType;
-  discountValue: number;
-  discountPaise: number;
-  discountAmount: number;
-  message: string;
-  offer?: Partial<Offer>;
 }
 
 export interface ProcessedUploadResult {
@@ -670,78 +631,6 @@ export interface EventInquiry {
   updatedAt?: string;
 }
 
-export type LoyaltyTier = 'bronze' | 'silver' | 'gold' | 'platinum';
-
-export type LoyaltyTransactionType =
-  | 'earn'
-  | 'redeem'
-  | 'bonus'
-  | 'tier_upgrade'
-  | 'expire'
-  | 'adjustment';
-
-export interface LoyaltyTierBenefit {
-  tier: LoyaltyTier;
-  minPoints: number;
-  multiplier: number;
-  discountPercent: number;
-  perks: string[];
-}
-
-export interface LoyaltyAccount {
-  id?: string;
-  _id?: string;
-  customerId?: string;
-  phone: string;
-  customerName?: string;
-  email?: string;
-  tier: LoyaltyTier;
-  currentPoints: number;
-  lifetimePointsEarned: number;
-  lifetimePointsRedeemed: number;
-  referralCode: string;
-  referredBy?: string;
-  tierExpiresAt?: string;
-  isActive: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-export interface LoyaltyTransaction {
-  id?: string;
-  _id?: string;
-  loyaltyAccountId?: string;
-  phone: string;
-  orderNumber?: string;
-  type: LoyaltyTransactionType;
-  points: number;
-  balanceAfter: number;
-  description: string;
-  performedBy?: string;
-  createdAt?: string;
-}
-
-export interface LoyaltyProfileResponse {
-  success?: boolean;
-  account: LoyaltyAccount;
-  tierInfo: {
-    currentTier: LoyaltyTier;
-    benefits: LoyaltyTierBenefit;
-    nextTier: LoyaltyTier | null;
-    pointsNeededForNextTier: number;
-    cashValueInRupees: number;
-  };
-  transactions: LoyaltyTransaction[];
-}
-
-export interface LoyaltyStats {
-  totalEnrolled: number;
-  tierBreakdown: Record<LoyaltyTier, number>;
-  totalPointsIssued: number;
-  totalPointsRedeemed: number;
-  topLoyalMembers: LoyaltyAccount[];
-}
-
 export type PricingRuleType = 'tax' | 'surge' | 'happy_hour' | 'packaging' | 'service_charge';
 
 export interface PricingRule {
@@ -769,8 +658,10 @@ export interface BillQuoteBreakdown {
   subtotal: number;
   packagingCharge: number;
   deliveryFee: number;
+  freeDeliveryRadiusKm?: number;
+  extraKmDeliveryCharge?: number;
+  deliveryChargeReason?: string;
   discount: number;
-  appliedCoupon?: string;
   taxableAmount: number;
   cgst: number;
   sgst: number;
