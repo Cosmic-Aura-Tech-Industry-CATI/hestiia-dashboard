@@ -16,7 +16,8 @@ import {
   Printer,
 } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
-import { Payment, Invoice, RestaurantSettings, PaymentReconciliationReport } from '../types';
+import { Payment, Invoice, RestaurantSettings, Gstr3bSummary } from '../types';
+import { TaxCompliance } from './TaxCompliance';
 import { PageHeader } from '../components/common/PageHeader';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { LoadingState } from '../components/common/LoadingState';
@@ -24,15 +25,14 @@ import { EmptyState } from '../components/common/EmptyState';
 import { useToast } from '../components/common/ToastContext';
 
 export const PaymentsManagement: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'payments' | 'invoices' | 'reconciliation'>('payments');
+  const [activeTab, setActiveTab] = useState<'payments' | 'invoices' | 'gst'>('payments');
   const [payments, setPayments] = useState<Payment[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [reconciliation, setReconciliation] = useState<PaymentReconciliationReport | null>(null);
+  const [gstrSummary, setGstrSummary] = useState<Gstr3bSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('all');
   const [selectedInvoice, setSelectedInvoice] = useState<{ invoice: Invoice; restaurant: RestaurantSettings } | null>(null);
-  const [gatewayAnalytics, setGatewayAnalytics] = useState<any>(null);
 
   // UPI Verification & Refund Modals
   const [upiModalPayment, setUpiModalPayment] = useState<Payment | null>(null);
@@ -46,15 +46,29 @@ export const PaymentsManagement: React.FC = () => {
 
   const { success, error } = useToast();
 
+  // Support ?tab=gst or ?tab=invoices deep links (e.g., redirect from /admin/tax)
   useEffect(() => {
-    adminApi.getAnalyticsPayments({ preset: 'last30days' })
+    if (typeof window === 'undefined') return;
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    if (tabParam === 'gst' || tabParam === 'invoices' || tabParam === 'payments') {
+      setActiveTab(tabParam);
+    }
+  }, []);
+
+  // Load current month GST payable for the top KPI card
+  useEffect(() => {
+    adminApi.getGstr3bSummary('current_month')
       .then((res) => {
-        if (res.success) setGatewayAnalytics(res.payments);
+        setGstrSummary(res);
       })
       .catch(() => {});
   }, []);
 
   const fetchFinancialData = async () => {
+    if (activeTab === 'gst') {
+      setIsLoading(false);
+      return;
+    }
     try {
       setIsLoading(true);
       if (activeTab === 'payments') {
@@ -68,9 +82,6 @@ export const PaymentsManagement: React.FC = () => {
           search: searchQuery || undefined,
         });
         if (res.success) setInvoices(res.invoices);
-      } else {
-        const res = await adminApi.getPaymentReconciliation();
-        if (res.success) setReconciliation(res.report);
       }
     } catch (err: any) {
       error(err.message || 'Failed to load financial data.');
@@ -294,36 +305,26 @@ export const PaymentsManagement: React.FC = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Payments, Transactions & Tax Invoices"
-        subtitle="Audited financial ledger, gateway reconciliations and legal GST tax receipts"
+        title="Payments, Invoices & GST"
+        subtitle="Manage collections, refunds, tax invoices, and monthly GSTR-3B compliance in one place"
       />
 
-      {/* Metric Highlights */}
+      {/* Metric Highlights (4 high-priority KPIs) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-5 rounded-2xl bg-charcoal-card border border-emerald-600/30">
-          <span className="text-xs text-emerald-400 font-medium">Reconciled Verified Collections</span>
+          <span className="text-xs text-emerald-400 font-medium">Collected Revenue</span>
           <div className="font-serif text-3xl font-bold text-emerald-300 mt-1">
             ₹{totalCollected.toLocaleString('en-IN')}
           </div>
-          <span className="text-[10px] text-emerald-400/80">Online gateway & cash collections</span>
+          <span className="text-[10px] text-emerald-400/80">Paid & verified collections</span>
         </div>
 
         <div className="p-5 rounded-2xl bg-charcoal-card border border-amber-600/30">
-          <span className="text-xs text-amber-400 font-medium">Outstanding / Pending Cash</span>
+          <span className="text-xs text-amber-400 font-medium">Pending / Due</span>
           <div className="font-serif text-3xl font-bold text-amber-300 mt-1">
             ₹{pendingCollection.toLocaleString('en-IN')}
           </div>
-          <span className="text-[10px] text-amber-400/80">Awaiting counter delivery collection</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-charcoal-card border border-charcoal-border">
-          <span className="text-xs text-beige font-medium">Gateway Success Rate</span>
-          <div className="font-serif text-3xl font-bold text-warmwhite mt-1">
-            {gatewayAnalytics ? `${gatewayAnalytics.paymentSuccessRate}%` : '100%'}
-          </div>
-          <span className="text-[10px] text-beige-muted">
-            {gatewayAnalytics?.successfulPayments ?? payments.length} captured transactions
-          </span>
+          <span className="text-[10px] text-amber-400/80">Awaiting UPI / cash collection</span>
         </div>
 
         <div className="p-5 rounded-2xl bg-charcoal-card border border-charcoal-border">
@@ -331,75 +332,92 @@ export const PaymentsManagement: React.FC = () => {
           <div className="font-serif text-3xl font-bold text-warmwhite mt-1">
             {invoices.length || payments.length}
           </div>
-          <span className="text-[10px] text-beige-muted">Unique legal GST invoice snapshots</span>
+          <span className="text-[10px] text-beige-muted">Generated GST tax invoices</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-charcoal-card border border-gold/30">
+          <span className="text-xs text-gold font-medium">GST Payable (This Month)</span>
+          <div className="font-serif text-3xl font-bold text-gold mt-1">
+            ₹{Number(gstrSummary?.totalTaxPayable || 0).toLocaleString('en-IN')}
+          </div>
+          <span className="text-[10px] text-beige-muted">
+            {gstrSummary?.taxPeriodMonth || 'Current month'} · CGST + SGST
+          </span>
         </div>
       </div>
 
-      {/* Tab Switcher */}
-      <div className="flex border-b border-charcoal-border">
+      {/* Tab Switcher (3 high-priority tabs) */}
+      <div className="flex flex-wrap sm:flex-nowrap border-b border-charcoal-border">
         <button
+          type="button"
           onClick={() => setActiveTab('payments')}
-          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all ${
+          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all cursor-pointer ${
             activeTab === 'payments'
               ? 'border-gold text-gold bg-gold/5'
               : 'border-transparent text-beige hover:text-warmwhite'
           }`}
         >
-          Payment Transactions
+          Payments
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('invoices')}
-          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all ${
+          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all cursor-pointer ${
             activeTab === 'invoices'
               ? 'border-gold text-gold bg-gold/5'
               : 'border-transparent text-beige hover:text-warmwhite'
           }`}
         >
-          Generated Tax Invoices
+          Invoices
         </button>
         <button
-          onClick={() => setActiveTab('reconciliation')}
-          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all ${
-            activeTab === 'reconciliation'
+          type="button"
+          onClick={() => setActiveTab('gst')}
+          className={`py-3 px-5 text-xs font-semibold uppercase tracking-wider border-b-2 transition-all cursor-pointer ${
+            activeTab === 'gst'
               ? 'border-gold text-gold bg-gold/5'
               : 'border-transparent text-beige hover:text-warmwhite'
           }`}
         >
-          Reconciliation Report
+          GST &amp; GSTR-3B
         </button>
       </div>
 
-      {/* Filter Bar */}
-      <div className="p-4 rounded-2xl bg-charcoal-card border border-charcoal-border shadow-sm flex flex-col sm:flex-row gap-3 justify-between items-center">
-        <div className="relative w-full sm:max-w-md">
-          <Search className="w-4 h-4 text-beige-muted absolute left-3 top-3" />
-          <input
-            type="text"
-            placeholder={activeTab === 'payments' ? 'Search payment ref, order #...' : 'Search invoice number, customer...'}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-charcoal border border-charcoal-border text-warmwhite placeholder-beige-muted focus:border-gold focus:outline-none"
-          />
-        </div>
+      {/* Filter Bar (only for Payments & Invoices tabs) */}
+      {activeTab !== 'gst' && (
+        <div className="p-4 rounded-2xl bg-charcoal-card border border-charcoal-border shadow-sm flex flex-col sm:flex-row gap-3 justify-between items-center">
+          <div className="relative w-full sm:max-w-md">
+            <Search className="w-4 h-4 text-beige-muted absolute left-3 top-3" />
+            <input
+              type="text"
+              placeholder={activeTab === 'payments' ? 'Search payment ref, order #...' : 'Search invoice number, customer...'}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-charcoal border border-charcoal-border text-warmwhite placeholder-beige-muted focus:border-gold focus:outline-none"
+            />
+          </div>
 
-        {activeTab === 'payments' && (
-          <select
-            value={paymentStatus}
-            onChange={(e) => setPaymentStatus(e.target.value)}
-            className="px-3 py-2 text-xs rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none w-full sm:w-auto"
-          >
-            <option value="all">All Payment Statuses</option>
-            <option value="awaiting_verification">Awaiting UPI Verification</option>
-            <option value="paid">Paid & Verified</option>
-            <option value="pending">Pending Payment</option>
-            <option value="refunded">Refunded</option>
-            <option value="failed">Failed Transactions</option>
-          </select>
-        )}
-      </div>
+          {activeTab === 'payments' && (
+            <select
+              value={paymentStatus}
+              onChange={(e) => setPaymentStatus(e.target.value)}
+              className="px-3 py-2 text-xs rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none w-full sm:w-auto"
+            >
+              <option value="all">All Payment Statuses</option>
+              <option value="awaiting_verification">Awaiting UPI Verification</option>
+              <option value="paid">Paid &amp; Verified</option>
+              <option value="pending">Pending Payment</option>
+              <option value="refunded">Refunded</option>
+              <option value="failed">Failed Transactions</option>
+            </select>
+          )}
+        </div>
+      )}
 
       {/* Content Rendering */}
-      {isLoading ? (
+      {activeTab === 'gst' ? (
+        <TaxCompliance embedded />
+      ) : isLoading ? (
         <LoadingState message="Fetching ledger records..." />
       ) : activeTab === 'payments' ? (
         payments.length === 0 ? (
@@ -487,7 +505,7 @@ export const PaymentsManagement: React.FC = () => {
             </div>
           </div>
         )
-      ) : activeTab === 'invoices' ? (
+      ) : (
         /* Invoices Tab */
         invoices.length === 0 ? (
           <EmptyState title="No Invoices Issued" description="Invoices are created automatically when orders are submitted." />
@@ -531,64 +549,6 @@ export const PaymentsManagement: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>
-        )
-      ) : (
-        /* Reconciliation Tab */
-        !reconciliation ? (
-          <EmptyState
-            title="Reconciliation Unavailable"
-            description="Unable to load financial reconciliation summary."
-          />
-        ) : (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-5 rounded-2xl bg-charcoal-card border border-charcoal-border">
-                <span className="text-xs text-beige-muted">Total Orders Value</span>
-                <div className="font-serif text-2xl font-bold text-warmwhite mt-1">
-                  ₹{Number(reconciliation.totalOrderValue || 0).toLocaleString('en-IN')}
-                </div>
-                <span className="text-[11px] text-beige-muted">{reconciliation.totalOrders} orders</span>
-              </div>
-              <div className="p-5 rounded-2xl bg-charcoal-card border border-emerald-600/30">
-                <span className="text-xs text-emerald-400">Total Paid Amount</span>
-                <div className="font-serif text-2xl font-bold text-emerald-300 mt-1">
-                  ₹{Number(reconciliation.totalPaidAmount || 0).toLocaleString('en-IN')}
-                </div>
-              </div>
-              <div className="p-5 rounded-2xl bg-charcoal-card border border-amber-600/30">
-                <span className="text-xs text-amber-400">Awaiting UPI Verification</span>
-                <div className="font-serif text-2xl font-bold text-amber-300 mt-1">
-                  {reconciliation.pendingUpiCount ?? 0}
-                </div>
-              </div>
-              <div className="p-5 rounded-2xl bg-charcoal-card border border-rose-600/30">
-                <span className="text-xs text-rose-400">Discrepancies Found</span>
-                <div className="font-serif text-2xl font-bold text-rose-300 mt-1">
-                  {Array.isArray(reconciliation.discrepancies) ? reconciliation.discrepancies.length : 0}
-                </div>
-              </div>
-            </div>
-
-            {Array.isArray(reconciliation.discrepancies) && reconciliation.discrepancies.length > 0 && (
-              <div className="bg-charcoal-card border border-rose-600/30 rounded-2xl p-5 space-y-3">
-                <h3 className="font-serif text-base font-semibold text-rose-300">
-                  Order vs Payment Discrepancies
-                </h3>
-                <div className="space-y-2 text-xs">
-                  {reconciliation.discrepancies.map((d: any, idx: number) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-xl bg-charcoal border border-charcoal-border flex flex-wrap justify-between gap-2"
-                    >
-                      <span className="font-mono font-bold text-gold">{d.orderNumber}</span>
-                      <span className="text-warmwhite">{d.issue}</span>
-                      <span className="text-beige-muted">Order: ₹{d.orderAmount}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         )
       )}

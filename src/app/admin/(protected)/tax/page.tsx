@@ -1,5 +1,5 @@
-import { TaxCompliance } from '@/views/TaxCompliance';
+import { redirect } from 'next/navigation';
 
 export default function TaxPage() {
-  return <TaxCompliance />;
+  redirect('/admin/payments?tab=gst');
 }

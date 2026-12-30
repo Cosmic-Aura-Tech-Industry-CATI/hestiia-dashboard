@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Save, DollarSign, Clock, Store, HardDrive, Cloud, Lock, Receipt, CalendarOff } from 'lucide-react';
+import { Save, DollarSign, Clock, Store, HardDrive, Cloud, Lock, Receipt, CalendarOff, Calculator } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
 import { getCachedAuthUser, isStaffRole } from '../services/apiClient';
-import { AdminUser, RestaurantSettings as ISettings, UploadStorageStats } from '../types';
+import { AdminUser, RestaurantSettings as ISettings, UploadStorageStats, BillQuoteBreakdown } from '../types';
 import { PageHeader } from '../components/common/PageHeader';
 import { LoadingState } from '../components/common/LoadingState';
 import { useToast } from '../components/common/ToastContext';
@@ -19,7 +19,29 @@ export const RestaurantSettings: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncingToggle, setIsSyncingToggle] = useState(false);
 
+  // Embedded Bill Quote Simulator
+  const [simSubtotal, setSimSubtotal] = useState('500');
+  const [simFulfillment, setSimFulfillment] = useState<'delivery' | 'dine-in' | 'pickup'>('delivery');
+  const [simQuote, setSimQuote] = useState<BillQuoteBreakdown | null>(null);
+  const [simLoading, setSimLoading] = useState(false);
+
   const { success, error } = useToast();
+
+  const handleRunSimulation = async () => {
+    const price = Math.max(1, Number(simSubtotal) || 500);
+    setSimLoading(true);
+    try {
+      const res = await adminApi.calculatePricingQuote({
+        items: [{ name: 'Sample Order', price, quantity: 1 }],
+        fulfillmentType: simFulfillment,
+      });
+      setSimQuote(res);
+    } catch (err: any) {
+      error(err?.message || 'Bill quote simulation failed.');
+    } finally {
+      setSimLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (isStaff) {
@@ -398,50 +420,208 @@ export const RestaurantSettings: React.FC = () => {
           </div>
         </div>
 
-        {/* Taxes & Delivery Charges */}
-        <div className="p-6 rounded-3xl bg-charcoal-card border border-charcoal-border shadow-md space-y-4">
-          <h2 className="font-serif text-lg font-semibold text-warmwhite flex items-center space-x-2">
-            <DollarSign className="w-5 h-5 text-gold" />
-            <span>Taxes, Delivery Surcharges & Minimum Order</span>
-          </h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+        {/* Unified Pricing, Taxes & Delivery Charges (Single Source of Truth) */}
+        <div id="pricing" className="p-6 rounded-3xl bg-charcoal-card border border-charcoal-border shadow-md space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
-              <label className="block text-beige mb-1 font-medium">GST Tax Rate (%)</label>
+              <h2 className="font-serif text-lg font-semibold text-warmwhite flex items-center space-x-2">
+                <DollarSign className="w-5 h-5 text-gold" />
+                <span>Pricing, Taxes &amp; Delivery Charges</span>
+              </h2>
+              <p className="text-[11px] text-beige-muted mt-0.5">
+                Single source of truth for checkout quotes, live orders, packaging fees, and distance-based delivery rules.
+              </p>
+            </div>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-gold/10 text-gold border border-gold/25">
+              CGST {((Number(settings.taxRatePercent) || 0) / 2).toFixed(2)}% + SGST {((Number(settings.taxRatePercent) || 0) / 2).toFixed(2)}%
+            </span>
+          </div>
+
+          {/* Group 1: Taxes & Packaging */}
+          <div className="space-y-3">
+            <h3 className="text-[11px] uppercase tracking-wider text-gold font-semibold">
+              1. Taxes &amp; Packaging
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block text-beige mb-1 font-medium">GST Tax Rate (%)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={settings.taxRatePercent}
+                  onChange={(e) => setSettings({ ...settings, taxRatePercent: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">Auto-splits into CGST &amp; SGST</span>
+              </div>
+
+              <div>
+                <label className="block text-beige mb-1 font-medium">Packaging Charge (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.packagingCharge ?? 25}
+                  onChange={(e) => setSettings({ ...settings, packagingCharge: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">Applied to Delivery &amp; Pickup quotes</span>
+              </div>
+
+              <div>
+                <label className="block text-beige mb-1 font-medium">Dine-In Service Charge (%)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={settings.serviceChargePercent ?? 0}
+                  onChange={(e) => setSettings({ ...settings, serviceChargePercent: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">Optional (0% = disabled)</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Group 2: Distance-Based Delivery */}
+          <div className="space-y-3 pt-4 border-t border-charcoal-border/60">
+            <h3 className="text-[11px] uppercase tracking-wider text-gold font-semibold">
+              2. Distance-Based Delivery Rules (GPS Verified)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block text-beige mb-1 font-medium">Free Delivery Radius (km)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={settings.freeDeliveryRadiusKm ?? 2}
+                  onChange={(e) => setSettings({ ...settings, freeDeliveryRadiusKm: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">₹0 delivery within this distance</span>
+              </div>
+
+              <div>
+                <label className="block text-beige mb-1 font-medium">Per Extra KM Charge (₹/km)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.extraKmDeliveryCharge ?? 10}
+                  onChange={(e) => setSettings({ ...settings, extraKmDeliveryCharge: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">Charged beyond free radius</span>
+              </div>
+
+              <div>
+                <label className="block text-beige mb-1 font-medium">Road Distance Multiplier</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="1"
+                  value={settings.roadDistanceMultiplier ?? 1.25}
+                  onChange={(e) => setSettings({ ...settings, roadDistanceMultiplier: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">City road factor (default 1.25×)</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Group 3: Fallback & Order Thresholds */}
+          <div className="space-y-3 pt-4 border-t border-charcoal-border/60">
+            <h3 className="text-[11px] uppercase tracking-wider text-gold font-semibold">
+              3. Fallback Fee &amp; Order Minimum
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="block text-beige mb-1 font-medium">Default Delivery Fee (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.deliveryFee}
+                  onChange={(e) => setSettings({ ...settings, deliveryFee: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">Used only when customer doesn&apos;t share GPS location</span>
+              </div>
+
+              <div>
+                <label className="block text-beige mb-1 font-medium">Minimum Order for Delivery (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.minOrderValue}
+                  onChange={(e) => setSettings({ ...settings, minOrderValue: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                />
+                <span className="text-[10px] text-beige-muted mt-1 block">Cart threshold required to checkout</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Embedded Live Bill Quote Simulator */}
+          <div className="pt-4 border-t border-charcoal-border/60 space-y-3">
+            <div className="flex items-center space-x-2 text-xs font-semibold text-warmwhite">
+              <Calculator className="w-4 h-4 text-gold" />
+              <span>Live Bill Quote Simulator (Uses Saved Settings)</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <input
                 type="number"
-                step="0.1"
-                min="0"
-                value={settings.taxRatePercent}
-                onChange={(e) => setSettings({ ...settings, taxRatePercent: Number(e.target.value) })}
-                className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
+                min="1"
+                value={simSubtotal}
+                onChange={(e) => setSimSubtotal(e.target.value)}
+                placeholder="Order subtotal (₹)"
+                className="px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite font-mono focus:border-gold focus:outline-none"
               />
-              <span className="text-[10px] text-beige-muted mt-1 block">Standard 5.0% Restaurant GST</span>
+              <select
+                value={simFulfillment}
+                onChange={(e) => setSimFulfillment(e.target.value as 'delivery' | 'dine-in' | 'pickup')}
+                className="px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+              >
+                <option value="delivery">Home Delivery</option>
+                <option value="pickup">Takeaway Pickup</option>
+                <option value="dine-in">Dine-In</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleRunSimulation}
+                disabled={simLoading}
+                className="px-4 py-2 rounded-xl bg-gold hover:bg-gold-light text-charcoal font-semibold transition-colors disabled:opacity-50"
+              >
+                {simLoading ? 'Calculating...' : 'Calculate Sample Quote'}
+              </button>
             </div>
-
-            <div>
-              <label className="block text-beige mb-1 font-medium">Home Delivery Surcharge (₹)</label>
-              <input
-                type="number"
-                min="0"
-                value={settings.deliveryFee}
-                onChange={(e) => setSettings({ ...settings, deliveryFee: Number(e.target.value) })}
-                className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
-              />
-              <span className="text-[10px] text-beige-muted mt-1 block">Fixed delivery charge for PAC Road area</span>
-            </div>
-
-            <div>
-              <label className="block text-beige mb-1 font-medium">Minimum Order for Delivery (₹)</label>
-              <input
-                type="number"
-                min="0"
-                value={settings.minOrderValue}
-                onChange={(e) => setSettings({ ...settings, minOrderValue: Number(e.target.value) })}
-                className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none font-mono"
-              />
-              <span className="text-[10px] text-beige-muted mt-1 block">Cart threshold required to checkout</span>
-            </div>
+            {simQuote && (
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-[11px] bg-charcoal/60 border border-charcoal-border/60 rounded-2xl p-3">
+                <div>
+                  <span className="text-beige-muted block">Subtotal</span>
+                  <span className="font-bold text-warmwhite font-mono">₹{simQuote.subtotal}</span>
+                </div>
+                <div>
+                  <span className="text-beige-muted block">Packaging</span>
+                  <span className="font-bold text-warmwhite font-mono">₹{simQuote.packagingCharge}</span>
+                </div>
+                <div>
+                  <span className="text-beige-muted block">Delivery</span>
+                  <span className="font-bold text-warmwhite font-mono">₹{simQuote.deliveryFee}</span>
+                </div>
+                <div>
+                  <span className="text-beige-muted block">CGST</span>
+                  <span className="font-bold text-warmwhite font-mono">₹{simQuote.cgst}</span>
+                </div>
+                <div>
+                  <span className="text-beige-muted block">SGST</span>
+                  <span className="font-bold text-warmwhite font-mono">₹{simQuote.sgst}</span>
+                </div>
+                <div>
+                  <span className="text-gold block">Grand Total</span>
+                  <span className="font-bold text-gold font-mono">₹{simQuote.grandTotal}</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

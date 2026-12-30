@@ -159,14 +159,44 @@ export const TableBookings: React.FC = () => {
     setConfirmationMethod(booking.confirmationMethod || 'whatsapp');
   };
 
+  const handleSaveTable = async () => {
+    if (!selectedBooking) return;
+    const trimmedTable = allocatedTableInput.trim();
+    if (!trimmedTable) {
+      error('Please select or type a table before clicking Save Table.');
+      return;
+    }
+    try {
+      setIsUpdating(true);
+      const res = await adminApi.updateBookingStatus(selectedBooking.id, {
+        allocatedTable: trimmedTable,
+      });
+      if (res.success && res.booking) {
+        success(`Table assigned: ${trimmedTable}`);
+        setBookings((prev) => prev.map((b) => (b.id === res.booking.id ? res.booking : b)));
+        setSelectedBooking(res.booking);
+        setAllocatedTableInput(res.booking.allocatedTable || trimmedTable);
+      }
+    } catch (err: any) {
+      error(err.message || 'Failed to save assigned table.');
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
   const handleUpdateBookingStatus = async (status: string) => {
     if (!selectedBooking) return;
+    const trimmedTable = allocatedTableInput.trim();
+    if (status === 'confirmed' && !trimmedTable) {
+      error('Please select or enter an Assigned Table before confirming this booking.');
+      return;
+    }
     try {
       setIsUpdating(true);
       const res = await adminApi.updateBookingStatus(selectedBooking.id, {
         status,
         staffNotes: staffNoteInput,
-        allocatedTable: allocatedTableInput || undefined,
+        allocatedTable: trimmedTable || undefined,
         confirmationMethod,
       });
       if (res.success) {
@@ -558,9 +588,23 @@ export const TableBookings: React.FC = () => {
             </div>
 
             {/* Seating & Table Allocation Selection */}
-            <div>
-              <label className="block text-beige mb-1 font-medium">Assigned Table / Seating Area</label>
-              <div className="flex gap-2">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-beige font-medium">
+                  Assigned Table / Seating Area <span className="text-red-400">*</span>
+                </label>
+                {selectedBooking.allocatedTable ? (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    Saved: {selectedBooking.allocatedTable}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    Not Assigned Yet
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   placeholder="e.g. Leather Booth B3, Table T7"
@@ -572,7 +616,7 @@ export const TableBookings: React.FC = () => {
                   onChange={(e) => {
                     if (e.target.value) setAllocatedTableInput(e.target.value);
                   }}
-                  className="px-2 py-2 rounded-xl bg-charcoal border border-charcoal-border text-gold text-xs focus:outline-none cursor-pointer max-w-[210px]"
+                  className="px-2 py-2 rounded-xl bg-charcoal border border-charcoal-border text-gold text-xs focus:outline-none cursor-pointer sm:max-w-[200px]"
                   value=""
                 >
                   <option value="" disabled>Quick Select Table</option>
@@ -601,7 +645,21 @@ export const TableBookings: React.FC = () => {
                     <option value="" disabled>No tables or floors configured</option>
                   )}
                 </select>
+                <button
+                  type="button"
+                  disabled={isUpdating || !allocatedTableInput.trim()}
+                  onClick={handleSaveTable}
+                  className="px-3.5 py-2 rounded-xl bg-gold hover:bg-gold-light text-charcoal font-bold text-xs whitespace-nowrap disabled:opacity-40 cursor-pointer"
+                >
+                  {isUpdating ? 'Saving...' : 'Save Table'}
+                </button>
               </div>
+
+              {allocatedTableInput.trim() && allocatedTableInput.trim() !== (selectedBooking.allocatedTable || '').trim() && (
+                <p className="text-[11px] text-amber-300">
+                  Unsaved selection: <strong>{allocatedTableInput.trim()}</strong> — click <strong>Save Table</strong> or <strong>Confirm Table Booking</strong>.
+                </p>
+              )}
             </div>
 
             {/* Confirmation Method */}
