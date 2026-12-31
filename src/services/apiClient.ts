@@ -334,9 +334,12 @@ export class ApiClient {
                 }
                 return retryData as T;
               } catch (refreshErr: any) {
-                clearAuthSession();
-                if (!window.location.pathname.includes('/login')) {
-                  window.location.href = '/login?expired=true';
+                // Only clear session & redirect if the backend explicitly rejected the refresh token with 401
+                if (refreshErr?.status === 401) {
+                  clearAuthSession();
+                  if (!window.location.pathname.includes('/login')) {
+                    window.location.href = '/login?expired=true';
+                  }
                 }
                 throw refreshErr instanceof ApiError
                   ? refreshErr

@@ -1019,6 +1019,16 @@ export const adminApi = {
       timestamp: string;
     }>('/notifications/status');
   },
+  deleteNotification: async (id: string) => {
+    return ApiClient.delete<{ success: boolean; id: string; message?: string }>(
+      `/notifications/${encodeURIComponent(id)}`
+    );
+  },
+  clearReadNotifications: async () => {
+    return ApiClient.delete<{ success: boolean; deletedCount: number; message?: string }>(
+      '/notifications/clear-read'
+    );
+  },
 
   // Contact Inquiries
   getContactStats: async () => {

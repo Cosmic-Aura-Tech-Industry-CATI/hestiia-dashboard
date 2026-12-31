@@ -1,26 +1,25 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   Truck,
   Search,
   RefreshCw,
-  Plus,
-  Edit2,
   X,
   Phone,
   Clock,
   CheckCircle2,
-  ShieldCheck,
-  KeyRound,
-  Sparkles,
   UserPlus,
   Trash2,
+  Copy,
+  MessageCircle,
+  AlertTriangle,
+  ArrowRight,
 } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
-import { getCachedAuthUser, invalidateApiCache, isStaffRole } from '../services/apiClient';
+import { getCachedAuthUser, invalidateApiCache, isManagerRole } from '../services/apiClient';
 import {
   AdminUser,
   DeliveryAssignment,
@@ -32,8 +31,14 @@ import { PageHeader } from '../components/common/PageHeader';
 import { LoadingState } from '../components/common/LoadingState';
 import { EmptyState } from '../components/common/EmptyState';
 import { useToast } from '../components/common/ToastContext';
+import { AssignSavedRiderModal } from '../components/delivery/AssignSavedRiderModal';
 
 type DeliveryTab = 'dispatches' | 'riders';
+
+function normalizeIndianPhone(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
 
 function getTrackingBadge(status: DeliveryTrackingStatus) {
   if (status === 'delivered') return 'bg-emerald-950/60 text-emerald-300 border-emerald-600/40';
@@ -43,9 +48,30 @@ function getTrackingBadge(status: DeliveryTrackingStatus) {
   return 'bg-zinc-800/80 text-zinc-400 border-zinc-700';
 }
 
+function OnlinePaymentBadge({ paymentStatus }: { paymentStatus?: string }) {
+  const status = (paymentStatus || '').toLowerCase();
+  if (status === 'paid') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/50 text-emerald-300 border border-emerald-600/30">
+        UPI · Paid
+      </span>
+    );
+  }
+  if (!status) return null;
+  return (
+    <Link
+      href="/admin/payments"
+      className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-950/50 text-amber-300 border border-amber-500/30 hover:border-amber-400 transition-colors"
+      title="Open Payments & GST to verify online UPI/QR payment"
+    >
+      UPI · {status === 'awaiting_verification' ? 'Verify Due' : status.replace(/_/g, ' ')}
+    </Link>
+  );
+}
+
 export const DeliveryManagement: React.FC = () => {
   const currentUser = getCachedAuthUser<AdminUser>();
-  const isStaff = isStaffRole(currentUser?.role);
+  const isManager = isManagerRole(currentUser?.role);
   const { success, error } = useToast();
 
   const [activeTab, setActiveTab] = useState<DeliveryTab>('dispatches');
@@ -57,9 +83,11 @@ export const DeliveryManagement: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | DeliveryTrackingStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [updatingOrder, setUpdatingOrder] = useState<string | null>(null);
 
   // Saved Riders Roster (Backend)
   const [riders, setRiders] = useState<DeliveryRider[]>([]);
@@ -68,30 +96,30 @@ export const DeliveryManagement: React.FC = () => {
   const [deletingRiderId, setDeletingRiderId] = useState<string | null>(null);
   const [isAddRiderOpen, setIsAddRiderOpen] = useState(false);
   const [riderForm, setRiderForm] = useState({ name: '', phone: '', vehicleNumber: '' });
-  const [selectedRiderId, setSelectedRiderId] = useState('');
 
-  // Active Delivery Orders (for automatic Order ID selection)
+  // Unassigned Eligible Delivery Orders (confirmed / preparing / ready_for_pickup)
   const [deliveryOrders, setDeliveryOrders] = useState<Order[]>([]);
 
-  // Assign Rider Modal
+  // Assign Saved Rider Modal (strictly saved riders only; triggered from Unassigned Orders or /admin/orders/[id])
   const [isAssignOpen, setIsAssignOpen] = useState(false);
-  const [lockedOrderNumber, setLockedOrderNumber] = useState<string | null>(null);
+  const [assignOrderNumber, setAssignOrderNumber] = useState<string>('');
+
   const searchParams = useSearchParams();
   const autoOpenedOrderRef = useRef<string | null>(null);
-  const [assignForm, setAssignForm] = useState({
-    orderNumber: '',
-    riderName: '',
-    riderPhone: '',
-    vehicleNumber: '',
-    estimatedMinutes: 35,
-    deliveryNotes: '',
-  });
-  const [isAssigning, setIsAssigning] = useState(false);
 
   // Verify OTP Modal
   const [otpModalTarget, setOtpModalTarget] = useState<DeliveryAssignment | null>(null);
   const [otpInput, setOtpInput] = useState('');
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+
+  // Debounce search input (350ms) so typing filters automatically
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const fetchDeliveries = useCallback(
     async (silent = false, targetPage = page) => {
@@ -101,7 +129,7 @@ export const DeliveryManagement: React.FC = () => {
       try {
         const res = await adminApi.getDeliveries({
           status: statusFilter !== 'all' ? statusFilter : undefined,
-          search: searchQuery.trim() || undefined,
+          search: debouncedSearch || undefined,
           page: targetPage,
           limit: 20,
         });
@@ -112,44 +140,15 @@ export const DeliveryManagement: React.FC = () => {
           setTotal(res.pagination?.total ?? res.deliveries?.length ?? 0);
         }
       } catch (err: any) {
-        error(err.message || 'Failed to load delivery dispatches.');
+        if (!silent) error(err.message || 'Failed to load delivery dispatches.');
       } finally {
         setIsLoading(false);
         setIsRefreshing(false);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [statusFilter, searchQuery, page]
+    [statusFilter, debouncedSearch, page]
   );
-
-  useEffect(() => {
-    setPage(1);
-    fetchDeliveries(false, 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter]);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPage(1);
-    fetchDeliveries(false, 1);
-  };
-
-  const handleClearSearch = () => {
-    setSearchQuery('');
-    setStatusFilter('all');
-    setPage(1);
-    adminApi
-      .getDeliveries({ page: 1, limit: 20 })
-      .then((res) => {
-        if (res.success) {
-          setDeliveries(res.deliveries || []);
-          setCountsByStatus(res.countsByStatus || {});
-          setTotalPages(res.pagination?.totalPages || 1);
-          setTotal(res.pagination?.total ?? 0);
-        }
-      })
-      .catch(() => {});
-  };
 
   const fetchRiders = useCallback(async () => {
     try {
@@ -166,23 +165,125 @@ export const DeliveryManagement: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const fetchDeliveryOrders = useCallback(async () => {
+    try {
+      const res = await adminApi.getOrders({ fulfillmentType: 'delivery', limit: 30 });
+      if (res.success && Array.isArray(res.orders)) {
+        const eligible = res.orders.filter((o) =>
+          ['pending', 'confirmed', 'preparing', 'ready_for_pickup'].includes((o.orderStatus || '').toLowerCase())
+        );
+        setDeliveryOrders(eligible);
+      }
+    } catch {}
+  }, []);
+
+  // Fetch deliveries whenever filter, debounced search, or page changes
   useEffect(() => {
-    // Ensure legacy client-side rider cache is cleared; riders are stored in backend only
+    fetchDeliveries(false, page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, debouncedSearch, page]);
+
+  // Initial load for riders and eligible unassigned delivery orders
+  useEffect(() => {
     try {
       localStorage.removeItem('hestiia_saved_riders');
     } catch {}
     fetchRiders();
-  }, [fetchRiders]);
+    fetchDeliveryOrders();
+  }, [fetchRiders, fetchDeliveryOrders]);
+
+  // Background auto-refresh every 20s (paused when tab is hidden or a modal is open)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (isAssignOpen || isAddRiderOpen || otpModalTarget) return;
+      invalidateApiCache('/delivery');
+      fetchDeliveries(true, page);
+      fetchDeliveryOrders();
+    }, 20_000);
+    return () => clearInterval(interval);
+  }, [fetchDeliveries, fetchDeliveryOrders, page, isAssignOpen, isAddRiderOpen, otpModalTarget]);
+
+  // Auto-open Assign Saved Rider modal when navigated from /admin/orders/[id]?assignOrder=HST-26-XXX
+  useEffect(() => {
+    const targetOrder = searchParams?.get('assignOrder')?.trim();
+    if (targetOrder && autoOpenedOrderRef.current !== targetOrder) {
+      autoOpenedOrderRef.current = targetOrder;
+      setAssignOrderNumber(targetOrder);
+      setIsAssignOpen(true);
+    }
+  }, [searchParams]);
+
+  // Compute unassigned delivery orders (eligible online delivery orders not present in dispatches)
+  const unassignedOrders = useMemo(() => {
+    const assignedSet = new Set(deliveries.map((d) => d.orderNumber));
+    return deliveryOrders.filter((o) => !assignedSet.has(o.orderNumber));
+  }, [deliveryOrders, deliveries]);
+
+  // Local fallback rider stats if backend response does not yet include activeCount/deliveredCount
+  const riderStatsFallback = useMemo(() => {
+    const map = new Map<string, { active: number; delivered: number }>();
+    for (const d of deliveries) {
+      const key = normalizeIndianPhone(d.riderPhone);
+      if (!key) continue;
+      const entry = map.get(key) || { active: 0, delivered: 0 };
+      if (d.trackingStatus === 'delivered') entry.delivered += 1;
+      else if (['assigned', 'picked_up', 'on_the_way'].includes(d.trackingStatus)) entry.active += 1;
+      map.set(key, entry);
+    }
+    return map;
+  }, [deliveries]);
+
+  const handleManualRefresh = () => {
+    invalidateApiCache('/delivery');
+    fetchDeliveries(true, page);
+    fetchRiders();
+    fetchDeliveryOrders();
+  };
+
+  const handleOpenAssignModal = (orderNumber: string) => {
+    setAssignOrderNumber(orderNumber);
+    setIsAssignOpen(true);
+  };
+
+  const handleAdvanceStatus = async (dispatch: DeliveryAssignment, nextStatus: 'picked_up' | 'on_the_way') => {
+    try {
+      setUpdatingOrder(dispatch.orderNumber);
+      const res = await adminApi.updateDeliveryStatus(dispatch.orderNumber, { status: nextStatus });
+      if (res.success) {
+        success(
+          `Order ${dispatch.orderNumber} marked as ${nextStatus === 'picked_up' ? 'Picked Up' : 'On The Way'}.`
+        );
+        invalidateApiCache('/delivery');
+        fetchDeliveries(true, page);
+        fetchRiders();
+      }
+    } catch (err: any) {
+      error(err.message || 'Failed to update delivery status.');
+    } finally {
+      setUpdatingOrder(null);
+    }
+  };
 
   const handleAddRiderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = riderForm.name.trim();
-    const phone = riderForm.phone.trim();
+    const phone = normalizeIndianPhone(riderForm.phone);
     const vehicleNumber = riderForm.vehicleNumber.trim().toUpperCase();
-    if (!name || !phone) {
-      error('Rider name and phone number are required.');
+
+    if (!name) {
+      error('Rider name is required.');
       return;
     }
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      error('Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    if (riders.some((r) => normalizeIndianPhone(r.phone) === phone)) {
+      error(`A rider with phone ${phone} is already saved.`);
+      return;
+    }
+
     try {
       setIsSavingRider(true);
       const res = await adminApi.createDeliveryRider({
@@ -191,10 +292,10 @@ export const DeliveryManagement: React.FC = () => {
         vehicleNumber: vehicleNumber || undefined,
       });
       if (res.success && res.rider) {
-        setRiders((prev) => [res.rider, ...prev]);
+        setRiders((prev) => [{ ...res.rider, activeCount: 0, deliveredCount: 0 }, ...prev]);
         setRiderForm({ name: '', phone: '', vehicleNumber: '' });
         setIsAddRiderOpen(false);
-        success(res.message || `Rider "${name}" added.`);
+        success(res.message || `Rider "${name}" saved.`);
       }
     } catch (err: any) {
       error(err.message || 'Failed to save rider.');
@@ -218,103 +319,6 @@ export const DeliveryManagement: React.FC = () => {
     }
   };
 
-  const fetchDeliveryOrders = useCallback(async () => {
-    try {
-      const res = await adminApi.getOrders({ fulfillmentType: 'delivery', limit: 30 });
-      if (res.success && Array.isArray(res.orders)) {
-        // ONLY confirmed / preparing / ready_for_pickup delivery orders are eligible for rider assignment
-        const eligible = res.orders.filter((o) =>
-          ['confirmed', 'preparing', 'ready_for_pickup'].includes((o.orderStatus || '').toLowerCase())
-        );
-        setDeliveryOrders(eligible);
-        return eligible;
-      }
-    } catch {}
-    return [] as Order[];
-  }, []);
-
-  // Auto-open Assign Rider modal locked to ?assignOrder=HST-26-XXX when coming from an order page
-  useEffect(() => {
-    const targetOrder = searchParams?.get('assignOrder')?.trim();
-    if (targetOrder && autoOpenedOrderRef.current !== targetOrder) {
-      autoOpenedOrderRef.current = targetOrder;
-      setLockedOrderNumber(targetOrder);
-      setSelectedRiderId('');
-      setAssignForm({
-        orderNumber: targetOrder,
-        riderName: '',
-        riderPhone: '',
-        vehicleNumber: '',
-        estimatedMinutes: 35,
-        deliveryNotes: '',
-      });
-      setIsAssignOpen(true);
-    }
-  }, [searchParams]);
-
-  // Delivery orders are fetched lazily when opening the Assign Rider modal
-
-  const handleOpenAssign = async (existing?: DeliveryAssignment, preselectedRider?: DeliveryRider) => {
-    setSelectedRiderId(preselectedRider?.id || '');
-    if (existing?.orderNumber) {
-      setLockedOrderNumber(existing.orderNumber);
-      setAssignForm({
-        orderNumber: existing.orderNumber,
-        riderName: preselectedRider?.name || existing.riderName || '',
-        riderPhone: preselectedRider?.phone || existing.riderPhone || '',
-        vehicleNumber: preselectedRider?.vehicleNumber || existing.vehicleNumber || '',
-        estimatedMinutes: 35,
-        deliveryNotes: existing.deliveryNotes || '',
-      });
-      setIsAssignOpen(true);
-      return;
-    }
-
-    setLockedOrderNumber(null);
-    const eligibleOrders = await fetchDeliveryOrders();
-    const assignedSet = new Set(deliveries.map((d) => d.orderNumber));
-    const unassignedEligible = eligibleOrders.filter((o) => !assignedSet.has(o.orderNumber));
-    const autoOrderNumber = unassignedEligible[0]?.orderNumber || '';
-
-    setAssignForm({
-      orderNumber: autoOrderNumber,
-      riderName: preselectedRider?.name || '',
-      riderPhone: preselectedRider?.phone || '',
-      vehicleNumber: preselectedRider?.vehicleNumber || '',
-      estimatedMinutes: 35,
-      deliveryNotes: '',
-    });
-    setIsAssignOpen(true);
-  };
-
-  const handleAssignSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!assignForm.orderNumber.trim() || !assignForm.riderName.trim() || !assignForm.riderPhone.trim()) {
-      error('Order number, rider name, and rider phone are required.');
-      return;
-    }
-
-    try {
-      setIsAssigning(true);
-      const res = await adminApi.assignDeliveryRider(assignForm.orderNumber.trim(), {
-        riderName: assignForm.riderName.trim(),
-        riderPhone: assignForm.riderPhone.trim(),
-        vehicleNumber: assignForm.vehicleNumber.trim() || undefined,
-        estimatedMinutes: Number(assignForm.estimatedMinutes) || 35,
-        deliveryNotes: assignForm.deliveryNotes.trim() || undefined,
-      });
-      if (res.success) {
-        success(res.message || `Rider assigned to ${assignForm.orderNumber}.`);
-        setIsAssignOpen(false);
-        fetchDeliveries(true, page);
-      }
-    } catch (err: any) {
-      error(err.message || 'Failed to assign delivery rider.');
-    } finally {
-      setIsAssigning(false);
-    }
-  };
-
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otpModalTarget || !otpInput.trim()) return;
@@ -325,7 +329,9 @@ export const DeliveryManagement: React.FC = () => {
         success(res.message || 'Delivery confirmed via OTP.');
         setOtpModalTarget(null);
         setOtpInput('');
+        invalidateApiCache('/delivery');
         fetchDeliveries(true, page);
+        fetchRiders();
       }
     } catch (err: any) {
       error(err.message || 'Invalid OTP or verification failed.');
@@ -334,20 +340,74 @@ export const DeliveryManagement: React.FC = () => {
     }
   };
 
+  const handleCopyAddress = (address: string) => {
+    if (!address) return;
+    navigator.clipboard
+      ?.writeText(address)
+      .then(() => success('Delivery address copied.'))
+      .catch(() => error('Could not copy address.'));
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setDebouncedSearch(searchQuery.trim());
+    setPage(1);
+  };
+
+  const kpiCards: Array<{
+    key: 'all' | DeliveryTrackingStatus;
+    label: string;
+    value: number;
+    borderClass: string;
+    textClass: string;
+  }> = [
+    {
+      key: 'all',
+      label: 'Total',
+      value: countsByStatus.total ?? total,
+      borderClass: 'border-charcoal-border',
+      textClass: 'text-warmwhite',
+    },
+    {
+      key: 'assigned',
+      label: 'Assigned',
+      value: countsByStatus.assigned ?? 0,
+      borderClass: 'border-amber-500/30',
+      textClass: 'text-amber-300',
+    },
+    {
+      key: 'picked_up',
+      label: 'Picked Up',
+      value: countsByStatus.picked_up ?? 0,
+      borderClass: 'border-sky-500/30',
+      textClass: 'text-sky-300',
+    },
+    {
+      key: 'on_the_way',
+      label: 'On The Way',
+      value: countsByStatus.on_the_way ?? 0,
+      borderClass: 'border-sky-500/30',
+      textClass: 'text-sky-300',
+    },
+    {
+      key: 'delivered',
+      label: 'Delivered',
+      value: countsByStatus.delivered ?? 0,
+      borderClass: 'border-emerald-600/30',
+      textClass: 'text-emerald-300',
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Delivery Dispatch"
-        subtitle="Assign delivery riders and verify customer handoff OTPs"
+        subtitle="Track online-paid deliveries, assign saved riders, and verify customer handoff OTPs"
         action={
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                invalidateApiCache('/delivery');
-                fetchDeliveries(true, page);
-                fetchRiders();
-              }}
+              onClick={handleManualRefresh}
               disabled={isRefreshing}
               className="p-2.5 rounded-xl bg-charcoal border border-charcoal-border text-beige hover:text-gold hover:border-gold/40 transition-colors cursor-pointer"
               title="Refresh Dispatches & Riders"
@@ -355,27 +415,61 @@ export const DeliveryManagement: React.FC = () => {
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-gold' : ''}`} />
             </button>
 
-            {!isStaff && (
+            {!isManager && (
               <button
                 type="button"
                 onClick={() => setIsAddRiderOpen(true)}
-                className="px-4 py-2.5 rounded-xl bg-charcoal border border-gold/40 hover:bg-gold/15 text-gold font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>Add Rider</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => handleOpenAssign()}
-              className="px-4 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold text-xs uppercase tracking-wider shadow-md inline-flex items-center space-x-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Assign Rider</span>
-            </button>
           </div>
         }
       />
+
+      {/* Unassigned Delivery Orders Alert */}
+      {unassignedOrders.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-950/30 border border-amber-500/40 space-y-3">
+          <div className="flex items-center gap-2 text-amber-300 text-xs font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              {unassignedOrders.length} delivery order(s) ready without a rider
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {unassignedOrders.map((o) => (
+              <div
+                key={o.id || o.orderNumber}
+                className="p-3 rounded-xl bg-charcoal-card/90 border border-amber-500/30 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/admin/orders/${o.id || o.orderNumber}`}
+                      className="font-mono font-bold text-gold hover:underline"
+                    >
+                      {o.orderNumber}
+                    </Link>
+                    <OnlinePaymentBadge paymentStatus={o.paymentStatus} />
+                  </div>
+                  <div className="text-warmwhite font-medium truncate mt-0.5">
+                    {o.customerName || 'Guest'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenAssignModal(o.orderNumber)}
+                  className="px-3 py-1.5 rounded-lg bg-gold hover:bg-gold-light text-charcoal-950 font-bold text-[11px] uppercase tracking-wider shrink-0 cursor-pointer"
+                >
+                  Assign Rider
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-charcoal-border pb-3">
@@ -409,38 +503,33 @@ export const DeliveryManagement: React.FC = () => {
       {/* TAB 1: LIVE DISPATCHES */}
       {activeTab === 'dispatches' && (
         <div className="space-y-5">
-          {/* KPI Strip */}
+          {/* Clickable KPI Cards (sync directly with statusFilter) */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="p-4 rounded-2xl bg-charcoal-card border border-charcoal-border">
-              <span className="text-[10px] text-beige-muted uppercase tracking-wider block">Total</span>
-              <span className="font-serif text-2xl font-bold text-warmwhite mt-1 block">
-                {countsByStatus.total ?? total}
-              </span>
-            </div>
-            <div className="p-4 rounded-2xl bg-charcoal-card border border-amber-500/30">
-              <span className="text-[10px] text-amber-300 uppercase tracking-wider block">Assigned</span>
-              <span className="font-serif text-2xl font-bold text-amber-300 mt-1 block">
-                {countsByStatus.assigned ?? 0}
-              </span>
-            </div>
-            <div className="p-4 rounded-2xl bg-charcoal-card border border-sky-500/30">
-              <span className="text-[10px] text-sky-300 uppercase tracking-wider block">Picked Up</span>
-              <span className="font-serif text-2xl font-bold text-sky-300 mt-1 block">
-                {countsByStatus.picked_up ?? 0}
-              </span>
-            </div>
-            <div className="p-4 rounded-2xl bg-charcoal-card border border-sky-500/30">
-              <span className="text-[10px] text-sky-300 uppercase tracking-wider block">On The Way</span>
-              <span className="font-serif text-2xl font-bold text-sky-300 mt-1 block">
-                {countsByStatus.on_the_way ?? 0}
-              </span>
-            </div>
-            <div className="p-4 rounded-2xl bg-charcoal-card border border-emerald-600/30">
-              <span className="text-[10px] text-emerald-300 uppercase tracking-wider block">Delivered</span>
-              <span className="font-serif text-2xl font-bold text-emerald-300 mt-1 block">
-                {countsByStatus.delivered ?? 0}
-              </span>
-            </div>
+            {kpiCards.map((card) => {
+              const isActive = statusFilter === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(card.key);
+                    setPage(1);
+                  }}
+                  className={`text-left p-4 rounded-2xl bg-charcoal-card border transition-all cursor-pointer ${
+                    isActive
+                      ? 'border-gold ring-1 ring-gold/40 bg-gold/5'
+                      : `${card.borderClass} hover:border-gold/40`
+                  }`}
+                >
+                  <span className={`text-[10px] uppercase tracking-wider block ${card.textClass}`}>
+                    {card.label}
+                  </span>
+                  <span className={`font-serif text-2xl font-bold mt-1 block ${card.textClass}`}>
+                    {card.value}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Search & Status Pills */}
@@ -450,7 +539,10 @@ export const DeliveryManagement: React.FC = () => {
                 <button
                   key={st}
                   type="button"
-                  onClick={() => setStatusFilter(st)}
+                  onClick={() => {
+                    setStatusFilter(st);
+                    setPage(1);
+                  }}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize border transition-all cursor-pointer ${
                     statusFilter === st
                       ? 'bg-gold/15 border-gold text-gold'
@@ -475,7 +567,12 @@ export const DeliveryManagement: React.FC = () => {
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={handleClearSearch}
+                    onClick={() => {
+                      setSearchQuery('');
+                      setDebouncedSearch('');
+                      setStatusFilter('all');
+                      setPage(1);
+                    }}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-beige-muted hover:text-warmwhite cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -491,21 +588,13 @@ export const DeliveryManagement: React.FC = () => {
             </form>
           </div>
 
-          {/* Table */}
+          {/* Dispatch Table */}
           {isLoading ? (
             <LoadingState message="Loading active delivery dispatches..." />
           ) : deliveries.length === 0 ? (
             <EmptyState
               title="No Delivery Dispatches Found"
-              description="Assign a rider to a delivery order to begin live tracking."
-              action={
-                <button
-                  onClick={() => handleOpenAssign()}
-                  className="px-4 py-2 bg-gold text-charcoal-950 font-bold text-xs rounded-xl cursor-pointer"
-                >
-                  Assign First Rider
-                </button>
-              }
+              description="Confirmed online delivery orders waiting for a rider will appear above automatically."
             />
           ) : (
             <div className="bg-charcoal-card border border-charcoal-border rounded-3xl overflow-hidden shadow-lg">
@@ -513,79 +602,145 @@ export const DeliveryManagement: React.FC = () => {
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-charcoal-border bg-charcoal/60 text-beige-muted uppercase tracking-wider text-[10px]">
-                      <th className="py-3.5 px-4 font-semibold">Order</th>
+                      <th className="py-3.5 px-4 font-semibold">Order &amp; Payment</th>
                       <th className="py-3.5 px-4 font-semibold">Customer &amp; Destination</th>
                       <th className="py-3.5 px-4 font-semibold">Assigned Rider</th>
                       <th className="py-3.5 px-4 font-semibold">Tracking Status</th>
-                      <th className="py-3.5 px-4 font-semibold">OTP / ETA</th>
+                      <th className="py-3.5 px-4 font-semibold">ETA</th>
                       <th className="py-3.5 px-4 font-semibold text-right">Dispatch Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-charcoal-border/60">
-                    {deliveries.map((d) => (
-                      <tr key={d.id} className="hover:bg-charcoal/40 transition-colors">
-                        <td className="py-3.5 px-4 whitespace-nowrap font-mono font-bold text-gold">
-                          {d.orderNumber}
-                        </td>
-                        <td className="py-3.5 px-4 max-w-xs">
-                          <div className="font-semibold text-warmwhite">{d.customerName || 'Guest'}</div>
-                          <div className="text-[11px] text-beige line-clamp-1">{d.destinationAddress}</div>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-warmwhite">{d.riderName}</div>
-                          <div className="text-[11px] text-beige flex items-center space-x-1 font-mono">
-                            <Phone className="w-3 h-3 text-gold" />
-                            <span>{d.riderPhone}</span>
-                            {d.vehicleNumber && <span>• {d.vehicleNumber}</span>}
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border capitalize ${getTrackingBadge(
-                              d.trackingStatus
-                            )}`}
-                          >
-                            {d.trackingStatus.replace(/_/g, ' ')}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap text-[11px] text-beige">
-                          {d.otp && (
-                            <div className="font-mono text-gold font-bold">OTP: {d.otp}</div>
-                          )}
-                          {d.estimatedArrival && (
-                            <div className="text-[10px] text-beige-muted flex items-center space-x-1">
-                              <Clock className="w-3 h-3" />
-                              <span>{new Date(d.estimatedArrival).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                    {deliveries.map((d) => {
+                      const riderDigits = normalizeIndianPhone(d.riderPhone);
+                      const isUpdating = updatingOrder === d.orderNumber;
+                      return (
+                        <tr key={d.id} className="hover:bg-charcoal/40 transition-colors">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <Link
+                              href={`/admin/orders/${encodeURIComponent(d.orderNumber)}`}
+                              className="font-mono font-bold text-gold hover:underline block"
+                            >
+                              {d.orderNumber}
+                            </Link>
+                            <div className="mt-1">
+                              <OnlinePaymentBadge paymentStatus={d.paymentStatus} />
                             </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {!['delivered', 'cancelled', 'failed'].includes(d.trackingStatus) && (
+                          </td>
+                          <td className="py-3.5 px-4 max-w-xs">
+                            <div className="font-semibold text-warmwhite">{d.customerName || 'Guest'}</div>
+                            <div className="flex items-start gap-1.5 mt-0.5">
+                              <span className="text-[11px] text-beige line-clamp-1">{d.destinationAddress}</span>
+                              {d.destinationAddress && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyAddress(d.destinationAddress)}
+                                  className="text-beige-muted hover:text-gold shrink-0 cursor-pointer"
+                                  title="Copy delivery address"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="font-semibold text-warmwhite">{d.riderName}</div>
+                            <div className="text-[11px] text-beige flex items-center gap-1.5 mt-0.5 font-mono">
+                              <span>{d.riderPhone}</span>
+                              {riderDigits && (
+                                <>
+                                  <a
+                                    href={`tel:+91${riderDigits}`}
+                                    className="text-gold hover:text-gold-light"
+                                    title="Call rider"
+                                  >
+                                    <Phone className="w-3 h-3" />
+                                  </a>
+                                  <a
+                                    href={`https://wa.me/91${riderDigits}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-emerald-400 hover:text-emerald-300"
+                                    title="WhatsApp rider"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                  </a>
+                                </>
+                              )}
+                              {d.vehicleNumber && (
+                                <span className="text-beige-muted">• {d.vehicleNumber}</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border capitalize ${getTrackingBadge(
+                                d.trackingStatus
+                              )}`}
+                            >
+                              {d.trackingStatus.replace(/_/g, ' ')}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap text-[11px] text-beige">
+                            {d.estimatedArrival ? (
+                              <div className="text-[11px] text-beige-muted flex items-center space-x-1">
+                                <Clock className="w-3 h-3" />
+                                <span>
+                                  {new Date(d.estimatedArrival).toLocaleTimeString('en-IN', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-beige-muted">—</span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                            {d.trackingStatus === 'assigned' && (
+                              <button
+                                type="button"
+                                disabled={isUpdating}
+                                onClick={() => handleAdvanceStatus(d, 'picked_up')}
+                                className="px-2.5 py-1 rounded-lg bg-sky-950/60 border border-sky-500/40 hover:border-sky-400 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <ArrowRight className="w-3 h-3" />
+                                <span>{isUpdating ? 'Updating...' : 'Picked Up'}</span>
+                              </button>
+                            )}
+                            {d.trackingStatus === 'picked_up' && (
+                              <button
+                                type="button"
+                                disabled={isUpdating}
+                                onClick={() => handleAdvanceStatus(d, 'on_the_way')}
+                                className="px-2.5 py-1 rounded-lg bg-sky-950/60 border border-sky-500/40 hover:border-sky-400 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Truck className="w-3 h-3" />
+                                <span>{isUpdating ? 'Updating...' : 'On The Way'}</span>
+                              </button>
+                            )}
+                            {d.trackingStatus === 'on_the_way' && (
                               <button
                                 type="button"
                                 onClick={() => {
                                   setOtpInput('');
                                   setOtpModalTarget(d);
                                 }}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-950/50 border border-emerald-600/40 text-emerald-300 text-[11px] font-semibold inline-flex items-center space-x-1 cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-950/50 border border-emerald-600/40 hover:border-emerald-400 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3 h-3" />
                                 <span>Mark Delivered</span>
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAssign(d)}
-                              className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-gold text-beige hover:text-gold cursor-pointer"
-                              title="Reassign Rider"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                            {['delivered', 'cancelled', 'failed'].includes(d.trackingStatus) && (
+                              <span className="text-[11px] text-beige-muted capitalize">
+                                {d.trackingStatus}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -599,22 +754,14 @@ export const DeliveryManagement: React.FC = () => {
                   <div className="flex items-center space-x-2">
                     <button
                       disabled={page <= 1}
-                      onClick={() => {
-                        const p = page - 1;
-                        setPage(p);
-                        fetchDeliveries(false, p);
-                      }}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
                       className="px-3 py-1.5 rounded-lg border border-charcoal-border bg-charcoal disabled:opacity-40 text-warmwhite hover:border-gold cursor-pointer"
                     >
                       Previous
                     </button>
                     <button
                       disabled={page >= totalPages}
-                      onClick={() => {
-                        const p = page + 1;
-                        setPage(p);
-                        fetchDeliveries(false, p);
-                      }}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                       className="px-3 py-1.5 rounded-lg border border-charcoal-border bg-charcoal disabled:opacity-40 text-warmwhite hover:border-gold cursor-pointer"
                     >
                       Next
@@ -636,9 +783,9 @@ export const DeliveryManagement: React.FC = () => {
             <EmptyState
               icon={<UserPlus className="w-7 h-7 text-gold" />}
               title="No Saved Riders Yet"
-              description="Add your delivery riders once so admins can assign them to any order in one click."
+              description="Add your delivery riders once so you can assign them to online delivery orders in one click."
               action={
-                !isStaff ? (
+                !isManager ? (
                   <button
                     type="button"
                     onClick={() => setIsAddRiderOpen(true)}
@@ -651,203 +798,88 @@ export const DeliveryManagement: React.FC = () => {
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {riders.map((r) => (
-                <div
-                  key={r.id}
-                  className="p-5 rounded-3xl bg-charcoal-card border border-charcoal-border hover:border-gold/40 transition-all space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-serif text-lg font-bold text-warmwhite">{r.name}</h3>
-                      <div className="text-xs text-beige-muted flex items-center space-x-1.5 mt-1 font-mono">
-                        <Phone className="w-3.5 h-3.5 text-gold" />
-                        <span>{r.phone}</span>
+              {riders.map((r) => {
+                const digits = normalizeIndianPhone(r.phone);
+                const fallback = riderStatsFallback.get(digits) || { active: 0, delivered: 0 };
+                const activeCount = r.activeCount ?? fallback.active;
+                const deliveredCount = r.deliveredCount ?? fallback.delivered;
+                return (
+                  <div
+                    key={r.id}
+                    className="p-5 rounded-3xl bg-charcoal-card border border-charcoal-border hover:border-gold/40 transition-all space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-serif text-lg font-bold text-warmwhite">{r.name}</h3>
+                        <div className="text-xs text-beige-muted flex items-center gap-2 mt-1 font-mono">
+                          <span>{r.phone}</span>
+                          {digits && (
+                            <>
+                              <a href={`tel:+91${digits}`} className="text-gold hover:text-gold-light" title="Call rider">
+                                <Phone className="w-3.5 h-3.5" />
+                              </a>
+                              <a
+                                href={`https://wa.me/91${digits}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-emerald-400 hover:text-emerald-300"
+                                title="WhatsApp rider"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                              </a>
+                            </>
+                          )}
+                        </div>
+                        {r.vehicleNumber && (
+                          <div className="text-[11px] text-gold font-mono mt-1">{r.vehicleNumber}</div>
+                        )}
                       </div>
-                      {r.vehicleNumber && (
-                        <div className="text-[11px] text-gold font-mono mt-1">{r.vehicleNumber}</div>
+                      {!isManager && (
+                        <button
+                          type="button"
+                          disabled={deletingRiderId === r.id}
+                          onClick={() => handleRemoveRider(r.id)}
+                          className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500/40 text-beige hover:text-rose-400 cursor-pointer disabled:opacity-50"
+                          title="Remove Rider"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       )}
                     </div>
-                    {!isStaff && (
-                      <button
-                        type="button"
-                        disabled={deletingRiderId === r.id}
-                        onClick={() => handleRemoveRider(r.id)}
-                        className="p-1.5 rounded-lg bg-charcoal border border-charcoal-border hover:border-rose-500/40 text-beige hover:text-rose-400 cursor-pointer disabled:opacity-50"
-                        title="Remove Rider"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleOpenAssign(undefined, r)}
-                    className="w-full py-2 px-3 rounded-xl bg-gold/15 hover:bg-gold/25 border border-gold/40 text-gold font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
-                  >
-                    Assign to Order
-                  </button>
-                </div>
-              ))}
+                    {/* Rider Delivery Metrics */}
+                    <div className="grid grid-cols-2 gap-2 pt-3 border-t border-charcoal-border">
+                      <div className="p-2.5 rounded-xl bg-charcoal border border-amber-500/20 text-center">
+                        <span className="block text-[10px] uppercase tracking-wider text-amber-300">Active</span>
+                        <span className="font-serif text-lg font-bold text-amber-300">{activeCount}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-charcoal border border-emerald-600/20 text-center">
+                        <span className="block text-[10px] uppercase tracking-wider text-emerald-300">Delivered</span>
+                        <span className="font-serif text-lg font-bold text-emerald-300">{deliveredCount}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
       )}
 
-      {/* ASSIGN RIDER MODAL */}
-      {isAssignOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="absolute inset-0" onClick={() => setIsAssignOpen(false)} />
-          <div className="relative w-full max-w-md bg-charcoal-card border border-gold/40 rounded-3xl p-6 shadow-2xl z-10 text-xs space-y-4">
-            <button
-              onClick={() => setIsAssignOpen(false)}
-              className="absolute top-5 right-5 text-beige hover:text-warmwhite cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <h2 className="font-serif text-xl font-bold text-warmwhite">Assign Delivery Rider</h2>
-
-            <form onSubmit={handleAssignSubmit} className="space-y-3">
-              {riders.length > 0 && (
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Select Saved Rider</label>
-                  <select
-                    value={selectedRiderId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setSelectedRiderId(id);
-                      const chosen = riders.find((r) => r.id === id);
-                      if (chosen) {
-                        setAssignForm((prev) => ({
-                          ...prev,
-                          riderName: chosen.name,
-                          riderPhone: chosen.phone,
-                          vehicleNumber: chosen.vehicleNumber || '',
-                        }));
-                      }
-                    }}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-gold/40 text-warmwhite focus:border-gold focus:outline-none"
-                  >
-                    <option value="">-- Choose saved rider or enter manually --</option>
-                    {riders.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} — {r.phone}{r.vehicleNumber ? ` (${r.vehicleNumber})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-beige mb-1 font-medium">Order Number *</label>
-                {lockedOrderNumber ? (
-                  <div className="w-full px-3 py-2.5 rounded-xl bg-gold/10 border border-gold/40 text-gold font-mono font-bold text-xs flex items-center justify-between">
-                    <span>{lockedOrderNumber}</span>
-                    <span className="text-[10px] font-sans uppercase tracking-wider text-beige-muted">Locked</span>
-                  </div>
-                ) : (() => {
-                  const assignedSet = new Set(deliveries.map((d) => d.orderNumber));
-                  const unassignedEligible = deliveryOrders.filter((o) => !assignedSet.has(o.orderNumber));
-                  return unassignedEligible.length > 0 ? (
-                    <select
-                      required
-                      value={unassignedEligible.some((o) => o.orderNumber === assignForm.orderNumber) ? assignForm.orderNumber : ''}
-                      onChange={(e) => setAssignForm({ ...assignForm, orderNumber: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-charcoal border border-gold/40 text-warmwhite focus:border-gold focus:outline-none"
-                    >
-                      <option value="">-- Select confirmed unassigned order --</option>
-                      {unassignedEligible.map((o) => (
-                        <option key={o.id || o.orderNumber} value={o.orderNumber}>
-                          {o.orderNumber} — {o.customerName || 'Guest'} ({o.orderStatus.replace(/_/g, ' ')})
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="w-full px-3 py-2.5 rounded-xl bg-charcoal border border-charcoal-border text-beige-muted text-[11px]">
-                      No confirmed unassigned delivery orders available. Confirm an order first.
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Rider Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={assignForm.riderName}
-                    onChange={(e) => setAssignForm({ ...assignForm, riderName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Rider Phone *</label>
-                  <input
-                    type="tel"
-                    required
-                    value={assignForm.riderPhone}
-                    onChange={(e) => setAssignForm({ ...assignForm, riderPhone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite font-mono focus:border-gold focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Vehicle Number</label>
-                  <input
-                    type="text"
-                    placeholder="UP 78 AB 1234"
-                    value={assignForm.vehicleNumber}
-                    onChange={(e) => setAssignForm({ ...assignForm, vehicleNumber: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite uppercase focus:border-gold focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-beige mb-1 font-medium">Est. Minutes</label>
-                  <input
-                    type="number"
-                    min="5"
-                    value={assignForm.estimatedMinutes}
-                    onChange={(e) => setAssignForm({ ...assignForm, estimatedMinutes: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-beige mb-1 font-medium">Dispatch Notes</label>
-                <input
-                  type="text"
-                  placeholder="Call customer at gate..."
-                  value={assignForm.deliveryNotes}
-                  onChange={(e) => setAssignForm({ ...assignForm, deliveryNotes: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end space-x-2 pt-3 border-t border-charcoal-border">
-                <button
-                  type="button"
-                  onClick={() => setIsAssignOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-charcoal-border text-beige hover:text-warmwhite cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isAssigning}
-                  className="px-5 py-2 rounded-xl bg-gold hover:bg-gold-light text-charcoal-950 font-bold uppercase tracking-wider inline-flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{isAssigning ? 'Assigning...' : 'Assign Rider'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* ASSIGN SAVED RIDER MODAL (shared reusable component) */}
+      <AssignSavedRiderModal
+        isOpen={isAssignOpen}
+        orderNumber={assignOrderNumber}
+        riders={riders}
+        canAddRider={!isManager}
+        onAddRiderClick={() => setIsAddRiderOpen(true)}
+        onClose={() => setIsAssignOpen(false)}
+        onAssigned={() => {
+          fetchDeliveries(true, page);
+          fetchRiders();
+          fetchDeliveryOrders();
+        }}
+      />
 
       {/* ADD RIDER MODAL */}
       {isAddRiderOpen && (
@@ -876,10 +908,11 @@ export const DeliveryManagement: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-beige mb-1 font-medium">Rider Phone *</label>
+                <label className="block text-beige mb-1 font-medium">Rider Phone (10-digit) *</label>
                 <input
                   type="tel"
                   required
+                  maxLength={14}
                   placeholder="e.g. 9876543210"
                   value={riderForm.phone}
                   onChange={(e) => setRiderForm({ ...riderForm, phone: e.target.value })}

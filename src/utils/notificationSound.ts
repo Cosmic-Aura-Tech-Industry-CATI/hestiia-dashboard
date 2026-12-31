@@ -3,14 +3,33 @@ let sharedAudioEl: HTMLAudioElement | null = null;
 let listenersAttached = false;
 let audioUnlocked = false;
 
+// Continuous alarm state (loops every 3.5s until reviewed/muted across all tabs)
+let alarmIntervalId: ReturnType<typeof setInterval> | null = null;
+let alarmChannel: BroadcastChannel | null = null;
+const ALARM_INTERVAL_MS = 3500;
 const NOTIFICATION_AUDIO_SRC = '/sounds/notification.wav';
+const ALARM_CHANNEL_NAME = 'hestiia_notification_alarm';
+
+function getAlarmChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
+  if (!alarmChannel) {
+    alarmChannel = new BroadcastChannel(ALARM_CHANNEL_NAME);
+    alarmChannel.onmessage = (event) => {
+      if (event.data?.type === 'STOP_ALARM') {
+        stopContinuousAlarm(false);
+        window.dispatchEvent(new Event('hestiia:alarm-stopped'));
+      }
+    };
+  }
+  return alarmChannel;
+}
 
 function getAudioElement(): HTMLAudioElement | null {
   if (typeof window === 'undefined') return null;
   if (!sharedAudioEl) {
     sharedAudioEl = new Audio(NOTIFICATION_AUDIO_SRC);
     sharedAudioEl.preload = 'auto';
-    sharedAudioEl.volume = 0.9;
+    sharedAudioEl.volume = 0.95;
   }
   return sharedAudioEl;
 }
@@ -32,7 +51,7 @@ function playFallbackTone(): void {
     const ctx = getAudioContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => { });
+      ctx.resume().catch(() => {});
     }
 
     const now = ctx.currentTime;
@@ -49,7 +68,7 @@ function playFallbackTone(): void {
       osc.frequency.setValueAtTime(tone.freq, now + tone.start);
 
       gain.gain.setValueAtTime(0.001, now + tone.start);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + tone.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.2, now + tone.start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, now + tone.start + tone.duration);
 
       osc.connect(gain);
@@ -63,14 +82,20 @@ function playFallbackTone(): void {
   }
 }
 
+export function isNotificationAudioUnlocked(): boolean {
+  return audioUnlocked;
+}
+
 export function initNotificationAudioUnlock(): void {
-  if (typeof window === 'undefined' || listenersAttached) return;
+  if (typeof window === 'undefined') return;
+  getAlarmChannel();
+  if (listenersAttached) return;
   listenersAttached = true;
 
   const unlock = () => {
     const ctx = getAudioContext();
     if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => { });
+      ctx.resume().catch(() => {});
     }
 
     const audio = getAudioElement();
@@ -97,7 +122,7 @@ export function initNotificationAudioUnlock(): void {
 }
 
 export function playNotificationAlertSound(count = 1): void {
-  const playCount = Math.max(1, Math.min(count, 5));
+  const playCount = Math.max(1, Math.min(count, 3));
 
   for (let i = 0; i < playCount; i++) {
     const delayMs = i * 450;
@@ -119,4 +144,38 @@ export function playNotificationAlertSound(count = 1): void {
       playFallbackTone();
     }, delayMs);
   }
+}
+
+/**
+ * Starts a continuous repeating alarm bell every 3.5 seconds until stopContinuousAlarm() is called.
+ * Triggered automatically for unread online orders, table inquiries, and party inquiries.
+ */
+export function startContinuousAlarm(): void {
+  if (typeof window === 'undefined') return;
+  getAlarmChannel();
+  if (alarmIntervalId !== null) return; // Already ringing
+
+  playNotificationAlertSound(1);
+  alarmIntervalId = setInterval(() => {
+    playNotificationAlertSound(1);
+  }, ALARM_INTERVAL_MS);
+}
+
+/**
+ * Stops the continuous alarm bell and optionally broadcasts STOP_ALARM to other open dashboard tabs.
+ */
+export function stopContinuousAlarm(broadcastToTabs = true): void {
+  if (alarmIntervalId !== null) {
+    clearInterval(alarmIntervalId);
+    alarmIntervalId = null;
+  }
+  if (broadcastToTabs) {
+    try {
+      getAlarmChannel()?.postMessage({ type: 'STOP_ALARM' });
+    } catch {}
+  }
+}
+
+export function isContinuousAlarmActive(): boolean {
+  return alarmIntervalId !== null;
 }

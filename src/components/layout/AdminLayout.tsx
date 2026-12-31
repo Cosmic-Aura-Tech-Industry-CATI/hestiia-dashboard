@@ -115,9 +115,12 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         })
-        .catch(() => {
-          clearAuthSession();
-          router.replace('/login?expired=true');
+        .catch((err: any) => {
+          // Only expire session on explicit 401 Unauthorized — never log out on transient timeout/network/5xx errors
+          if (err?.status === 401 || (!getAuthToken() && !localStorage.getItem(AUTH_STORAGE_KEYS.REFRESH_TOKEN))) {
+            clearAuthSession();
+            router.replace('/login?expired=true');
+          }
         })
         .finally(() => {
           setIsLoading(false);
