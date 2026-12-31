@@ -30,6 +30,7 @@ import { PageHeader } from '../components/common/PageHeader';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { LoadingState } from '../components/common/LoadingState';
 import { useToast } from '../components/common/ToastContext';
+import { AssignSavedRiderModal } from '../components/delivery/AssignSavedRiderModal';
 
 export const OrderDetails: React.FC = () => {
   const params = useParams();
@@ -49,6 +50,7 @@ export const OrderDetails: React.FC = () => {
   const [cancelReasonPreset, setCancelReasonPreset] = useState('Customer requested cancellation');
   const [customReason, setCustomReason] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
 
   const { success, error } = useToast();
   const router = useRouter();
@@ -494,7 +496,7 @@ export const OrderDetails: React.FC = () => {
             const hasRiderAssigned = Boolean(
               deliveryTracking?.riderName?.trim() && deliveryTracking?.riderPhone?.trim()
             );
-            const canAssignRider = ['confirmed', 'preparing', 'ready_for_pickup'].includes(order.orderStatus);
+            const canAssignRider = ['pending', 'confirmed', 'preparing', 'ready_for_pickup'].includes(order.orderStatus);
             const canDispatchDelivery =
               order.fulfillmentType === 'delivery' &&
               ['confirmed', 'preparing', 'ready_for_pickup'].includes(order.orderStatus) &&
@@ -509,12 +511,22 @@ export const OrderDetails: React.FC = () => {
                         <Truck className="w-4 h-4 text-gold" />
                         <span>Delivery Dispatch</span>
                       </h3>
-                      <Link
-                        href={canAssignRider && !hasRiderAssigned ? `/admin/delivery?assignOrder=${encodeURIComponent(order.orderNumber)}` : '/admin/delivery'}
-                        className="text-[11px] font-semibold text-gold hover:underline"
-                      >
-                        {canAssignRider && !hasRiderAssigned ? 'Assign Rider →' : 'Open Dispatch Console →'}
-                      </Link>
+                      {canAssignRider && !hasRiderAssigned ? (
+                        <button
+                          type="button"
+                          onClick={() => setIsAssignModalOpen(true)}
+                          className="text-[11px] font-semibold text-gold hover:underline cursor-pointer"
+                        >
+                          Assign Rider →
+                        </button>
+                      ) : (
+                        <Link
+                          href="/admin/delivery"
+                          className="text-[11px] font-semibold text-gold hover:underline"
+                        >
+                          Open Dispatch Console →
+                        </Link>
+                      )}
                     </div>
                     {hasRiderAssigned && deliveryTracking ? (
                       <div className="p-3 rounded-2xl bg-charcoal border border-charcoal-border space-y-1">
@@ -536,9 +548,7 @@ export const OrderDetails: React.FC = () => {
                       </div>
                     ) : (
                       <p className="text-[11px] text-beige-muted">
-                        {order.orderStatus === 'pending'
-                          ? 'Confirm this order first before assigning a delivery rider.'
-                          : `No rider assigned yet for ${order.orderNumber}. Assign a rider to enable dispatch.`}
+                        No rider assigned yet for {order.orderNumber}. Assign a saved rider to enable dispatch.
                       </p>
                     )}
                   </div>
@@ -583,12 +593,13 @@ export const OrderDetails: React.FC = () => {
                           {!hasRiderAssigned && (
                             <p className="text-[11px] text-amber-300/90 text-center">
                               Assign a delivery rider first to enable dispatch.{' '}
-                              <Link
-                                href={`/admin/delivery?assignOrder=${encodeURIComponent(order.orderNumber)}`}
-                                className="underline font-semibold text-gold"
+                              <button
+                                type="button"
+                                onClick={() => setIsAssignModalOpen(true)}
+                                className="underline font-semibold text-gold cursor-pointer"
                               >
                                 Assign Rider →
-                              </Link>
+                              </button>
                             </p>
                           )}
                         </>
@@ -903,6 +914,16 @@ export const OrderDetails: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Inline Assign Saved Rider Modal (no redirect to /admin/delivery) */}
+      <AssignSavedRiderModal
+        isOpen={isAssignModalOpen}
+        orderNumber={order.orderNumber}
+        onClose={() => setIsAssignModalOpen(false)}
+        onAssigned={(assignment) => {
+          setDeliveryTracking(assignment);
+        }}
+      />
     </div>
   );
 };

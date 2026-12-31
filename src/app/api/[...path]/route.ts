@@ -37,14 +37,30 @@ async function proxyHandler(
       }
     }
 
+    const isSseStream = rawPath.endsWith("notifications/stream");
+
     const response = await fetch(targetUrl, {
       method: req.method,
       headers,
       body,
       cache: "no-store",
-      signal: AbortSignal.timeout(30000),
+      // Do not apply 30s timeout to long-lived SSE notification streams
+      signal: isSseStream ? req.signal : AbortSignal.timeout(30000),
       redirect: "manual",
     });
+
+    // Pass Server-Sent Events straight through without buffering into arrayBuffer()
+    if (isSseStream && response.ok && response.body) {
+      return new NextResponse(response.body, {
+        status: response.status,
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+        },
+      });
+    }
 
     const data = await response.arrayBuffer();
     const responseHeaders = new Headers();

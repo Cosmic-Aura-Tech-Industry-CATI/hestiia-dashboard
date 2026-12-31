@@ -451,6 +451,7 @@ export interface NotificationItem {
   _id?: string;
   recipientType: NotificationRecipientType;
   recipientId?: string;
+  category?: 'order' | 'booking_inquiry' | 'party_inquiry' | 'contact_inquiry';
   title: string;
   message: string;
   channel: NotificationChannel;
@@ -464,6 +465,7 @@ export interface NotificationItem {
 export interface CreateNotificationDTO {
   recipientType?: NotificationRecipientType;
   recipientId?: string;
+  category?: 'order' | 'booking_inquiry' | 'party_inquiry' | 'contact_inquiry';
   title: string;
   message: string;
   channel?: NotificationChannel;
@@ -473,6 +475,7 @@ export interface CreateNotificationDTO {
 export interface NotificationQuery {
   recipientId?: string;
   recipientType?: NotificationRecipientType;
+  category?: 'order' | 'booking_inquiry' | 'party_inquiry' | 'contact_inquiry' | 'inquiry';
   isRead?: boolean | string;
   channel?: NotificationChannel;
   limit?: number;
@@ -550,6 +553,8 @@ export interface DeliveryRider {
   phone: string;
   vehicleNumber?: string;
   isActive?: boolean;
+  activeCount?: number;
+  deliveredCount?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -570,6 +575,8 @@ export interface DeliveryAssignment {
   deliveredAt?: string;
   deliveryNotes?: string;
   otp?: string;
+  paymentStatus?: string;
+  paymentMethod?: string;
   assignedBy?: string;
   createdAt?: string;
   updatedAt?: string;
