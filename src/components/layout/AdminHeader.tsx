@@ -20,8 +20,10 @@ const ALARM_CATEGORIES = new Set(['order', 'booking_inquiry', 'party_inquiry']);
 
 function isAlarmWorthy(item: NotificationItem): boolean {
   if (!item || item.isRead) return false;
-  const cat = String(item.category || item.metadata?.notificationType || '');
-  return ALARM_CATEGORIES.has(cat);
+  const cat = String(item.category || item.metadata?.notificationType || '').toLowerCase();
+  if (ALARM_CATEGORIES.has(cat)) return true;
+  if (item.metadata?.orderId || item.metadata?.bookingId || item.metadata?.partyInquiryId) return true;
+  return false;
 }
 
 function getNotificationRoute(item: NotificationItem): string | null {
@@ -75,15 +77,21 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
   const [activeAlarmItems, setActiveAlarmItems] = useState<NotificationItem[]>([]);
   const [alarmMuted, setAlarmMuted] = useState(false);
   const [soundReady, setSoundReady] = useState(false);
+  const alarmMutedRef = useRef(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const hasInitializedNotificationsRef = useRef(false);
+
+  useEffect(() => {
+    alarmMutedRef.current = alarmMuted;
+  }, [alarmMuted]);
 
   useEffect(() => {
     initNotificationAudioUnlock();
     const checkUnlock = () => setSoundReady(isNotificationAudioUnlocked());
     window.addEventListener('pointerdown', checkUnlock, { passive: true });
     const handleRemoteStop = () => {
+      alarmMutedRef.current = true;
       setAlarmMuted(true);
       setActiveAlarmItems([]);
     };
@@ -91,7 +99,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
     return () => {
       window.removeEventListener('pointerdown', checkUnlock);
       window.removeEventListener('hestiia:alarm-stopped', handleRemoteStop);
-      stopContinuousAlarm(false);
+      // Do NOT stop alarm on unmount/StrictMode remount; alarm only stops on explicit read/mute/logout
     };
   }, []);
 
@@ -127,6 +135,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
           if (newUnread.length > 0) {
             if (newUnread.some(isAlarmWorthy)) {
               shouldUnmuteForNew = true;
+              alarmMutedRef.current = false;
               setAlarmMuted(false);
             } else {
               playNotificationAlertSound(1);
@@ -136,12 +145,31 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
         }
         setNotifications(incoming);
         setUnreadCount(res.unreadCount || 0);
-        syncAlarmState(incoming, shouldUnmuteForNew ? false : alarmMuted);
+        // Merge unread SSE alarm items with polled results so a slightly delayed poll never cuts the alarm short
+        const effectiveMuted = shouldUnmuteForNew ? false : alarmMutedRef.current;
+        setActiveAlarmItems((prevAlarms) => {
+          const incomingById = new Map(incoming.map((n) => [n.id, n]));
+          const preserved = prevAlarms.filter((a) => {
+            const matched = incomingById.get(a.id);
+            return matched ? isAlarmWorthy(matched) : !a.isRead;
+          });
+          const mergedMap = new Map<string, NotificationItem>();
+          for (const item of [...incoming.filter(isAlarmWorthy), ...preserved]) {
+            mergedMap.set(item.id, item);
+          }
+          const merged = Array.from(mergedMap.values());
+          if (merged.length > 0 && !effectiveMuted) {
+            startContinuousAlarm();
+          } else if (merged.length === 0) {
+            stopContinuousAlarm(false);
+          }
+          return merged;
+        });
       }
     } catch {
       // Silent background poll failure
     }
-  }, [user, isStaff, alarmMuted, syncAlarmState]);
+  }, [user, isStaff]);
 
   // Real-time SSE stream for <1s instant bell on online orders, table inquiries & party inquiries
   useEffect(() => {
@@ -195,8 +223,11 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
               setUnreadCount((c) => c + 1);
 
               if (isAlarmWorthy(normalized)) {
+                alarmMutedRef.current = false;
                 setAlarmMuted(false);
-                setActiveAlarmItems((prev) => [normalized, ...prev]);
+                setActiveAlarmItems((prev) =>
+                  prev.some((a) => a.id === normalized.id) ? prev : [normalized, ...prev]
+                );
                 startContinuousAlarm();
               } else {
                 playNotificationAlertSound(1);
@@ -269,6 +300,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ user, settings, onTogg
   };
 
   const handleStopAlarm = () => {
+    alarmMutedRef.current = true;
     setAlarmMuted(true);
     stopContinuousAlarm(true);
   };

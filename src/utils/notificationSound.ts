@@ -3,10 +3,10 @@ let sharedAudioEl: HTMLAudioElement | null = null;
 let listenersAttached = false;
 let audioUnlocked = false;
 
-// Continuous alarm state (loops every 3.5s until reviewed/muted across all tabs)
+// Continuous alarm state (loops every 6s until reviewed/muted across all tabs)
 let alarmIntervalId: ReturnType<typeof setInterval> | null = null;
 let alarmChannel: BroadcastChannel | null = null;
-const ALARM_INTERVAL_MS = 3500;
+const ALARM_INTERVAL_MS = 6000;
 const NOTIFICATION_AUDIO_SRC = '/sounds/notification.wav';
 const ALARM_CHANNEL_NAME = 'hestiia_notification_alarm';
 
@@ -131,6 +131,7 @@ export function playNotificationAlertSound(count = 1): void {
         const baseAudio = getAudioElement();
         if (baseAudio) {
           const instance = i === 0 ? baseAudio : (baseAudio.cloneNode(true) as HTMLAudioElement);
+          instance.pause();
           instance.volume = baseAudio.volume;
           instance.currentTime = 0;
           instance.play().catch(() => {
@@ -147,7 +148,7 @@ export function playNotificationAlertSound(count = 1): void {
 }
 
 /**
- * Starts a continuous repeating alarm bell every 3.5 seconds until stopContinuousAlarm() is called.
+ * Starts a continuous repeating alarm bell every 6 seconds until stopContinuousAlarm() is called.
  * Triggered automatically for unread online orders, table inquiries, and party inquiries.
  */
 export function startContinuousAlarm(): void {
