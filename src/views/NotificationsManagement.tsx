@@ -13,9 +13,12 @@ import {
   CalendarCheck,
   Clock,
   Sparkles,
+  Volume2,
+  Trash2,
 } from 'lucide-react';
 import { adminApi } from '../services/adminApi';
-import { getCachedAuthUser, isStaffRole } from '../services/apiClient';
+import { getCachedAuthUser, isManagerRole } from '../services/apiClient';
+import { playNotificationAlertSound, stopContinuousAlarm } from '../utils/notificationSound';
 import {
   AdminUser,
   NotificationChannel,
@@ -29,7 +32,7 @@ import { useToast } from '../components/common/ToastContext';
 
 export const NotificationsManagement: React.FC = () => {
   const currentUser = getCachedAuthUser<AdminUser>();
-  const isStaff = isStaffRole(currentUser?.role);
+  const isStaff = isManagerRole(currentUser?.role);
   const { success, error } = useToast();
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -40,9 +43,11 @@ export const NotificationsManagement: React.FC = () => {
 
   // Filters & Pagination
   const [readFilter, setReadFilter] = useState<'all' | 'false' | 'true'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'order' | 'booking_inquiry' | 'party_inquiry' | 'contact_inquiry'>('all');
   const [recipientFilter, setRecipientFilter] = useState<'all' | NotificationRecipientType>(
     isStaff ? 'staff' : 'all'
   );
+  const [isClearingRead, setIsClearingRead] = useState(false);
   const [page, setPage] = useState(1);
   const limit = 25;
 
@@ -53,6 +58,7 @@ export const NotificationsManagement: React.FC = () => {
   const [newMessage, setNewMessage] = useState('');
   const [newRecipient, setNewRecipient] = useState<NotificationRecipientType>('staff');
   const [newChannel, setNewChannel] = useState<NotificationChannel>('in_app');
+  const [newCategory, setNewCategory] = useState<'order' | 'booking_inquiry' | 'party_inquiry' | 'contact_inquiry'>('order');
 
   const fetchNotifications = useCallback(
     async (silent = false, targetPage = page) => {
@@ -62,6 +68,7 @@ export const NotificationsManagement: React.FC = () => {
       try {
         const res = await adminApi.getNotifications({
           recipientType: recipientFilter !== 'all' ? recipientFilter : undefined,
+          category: categoryFilter !== 'all' ? categoryFilter : undefined,
           isRead: readFilter !== 'all' ? readFilter : undefined,
           limit,
           skip: (targetPage - 1) * limit,
@@ -91,7 +98,7 @@ export const NotificationsManagement: React.FC = () => {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [recipientFilter, readFilter, page]
+    [recipientFilter, categoryFilter, readFilter, page]
   );
 
   useEffect(() => {
@@ -112,7 +119,7 @@ export const NotificationsManagement: React.FC = () => {
     }
     fetchNotifications(false, 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipientFilter, readFilter]);
+  }, [recipientFilter, categoryFilter, readFilter]);
 
   useEffect(() => {
     const handleSync = () => fetchNotifications(true, page);
@@ -163,9 +170,27 @@ export const NotificationsManagement: React.FC = () => {
         success(`${count} notifications marked as read.`);
       }
       fetchNotifications(true, page);
+      stopContinuousAlarm(true);
       window.dispatchEvent(new Event('hestiia:notifications-updated'));
     } catch (err: any) {
       error(err.message || 'Failed to mark all notifications as read.');
+    }
+  };
+
+  const handleClearRead = async () => {
+    try {
+      setIsClearingRead(true);
+      const res = await adminApi.clearReadNotifications();
+      if (res.success) {
+        success(`${res.deletedCount || 0} read notification(s) cleared.`);
+        fetchNotifications(true, 1);
+        setPage(1);
+        window.dispatchEvent(new Event('hestiia:notifications-updated'));
+      }
+    } catch (err: any) {
+      error(err.message || 'Failed to clear read notifications.');
+    } finally {
+      setIsClearingRead(false);
     }
   };
 
@@ -181,6 +206,7 @@ export const NotificationsManagement: React.FC = () => {
       const res = await adminApi.createNotification({
         title: newTitle.trim(),
         message: newMessage.trim(),
+        category: newCategory,
         recipientType: newRecipient,
         channel: newChannel,
       });
@@ -217,6 +243,27 @@ export const NotificationsManagement: React.FC = () => {
               title="Refresh"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-gold' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => playNotificationAlertSound(1)}
+              className="px-3 py-2 rounded-xl bg-charcoal border border-gold/40 text-gold hover:bg-gold/10 text-xs font-semibold inline-flex items-center space-x-1.5 cursor-pointer"
+              title="Test notification bell sound"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>Test Bell</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isClearingRead}
+              onClick={handleClearRead}
+              className="px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border hover:border-rose-500/40 text-beige hover:text-rose-300 text-xs font-semibold inline-flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+              title="Delete all read notifications"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Read</span>
             </button>
 
             {unreadCount > 0 && (
@@ -266,7 +313,7 @@ export const NotificationsManagement: React.FC = () => {
         </div>
         <div className="p-4 rounded-2xl bg-charcoal-card border border-emerald-600/30 flex items-center justify-between">
           <div>
-            <span className="text-[11px] text-emerald-300 uppercase tracking-wider font-medium">Order / Admin</span>
+            <span className="text-[11px] text-emerald-300 uppercase tracking-wider font-medium">Order Alerts</span>
             <div className="font-serif text-2xl font-bold text-emerald-300 mt-1">{adminAlertsCount}</div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-950/50 border border-emerald-600/30 flex items-center justify-center text-emerald-400">
@@ -275,7 +322,7 @@ export const NotificationsManagement: React.FC = () => {
         </div>
         <div className="p-4 rounded-2xl bg-charcoal-card border border-sky-500/30 flex items-center justify-between">
           <div>
-            <span className="text-[11px] text-sky-300 uppercase tracking-wider font-medium">Booking / Staff</span>
+            <span className="text-[11px] text-sky-300 uppercase tracking-wider font-medium">Table &amp; Party Inquiries</span>
             <div className="font-serif text-2xl font-bold text-sky-300 mt-1">{staffAlertsCount}</div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-sky-950/50 border border-sky-500/30 flex items-center justify-center text-sky-300">
@@ -285,40 +332,68 @@ export const NotificationsManagement: React.FC = () => {
       </div>
 
       {/* Filter Bar */}
-      <div className="p-4 rounded-2xl bg-charcoal-card border border-charcoal-border flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+      <div className="p-4 rounded-2xl bg-charcoal-card border border-charcoal-border space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { value: 'all', label: 'All' },
+                { value: 'false', label: 'Unread Only' },
+                { value: 'true', label: 'Read Only' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                onClick={() => setReadFilter(f.value)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                  readFilter === f.value
+                    ? 'bg-gold/15 border-gold text-gold'
+                    : 'bg-charcoal border-charcoal-border text-beige hover:text-warmwhite'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={recipientFilter}
+            onChange={(e) => setRecipientFilter(e.target.value as 'all' | NotificationRecipientType)}
+            className="px-3 py-2 text-xs rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none cursor-pointer"
+          >
+            <option value="all">All Audiences</option>
+            <option value="admin">Owner Alerts</option>
+            <option value="staff">Manager / Front Desk</option>
+            <option value="operations">Operations</option>
+          </select>
+        </div>
+
+        {/* Category Filter Pills */}
+        <div className="flex flex-wrap gap-2 pt-2 border-t border-charcoal-border/60">
           {(
             [
-              { value: 'all', label: 'All' },
-              { value: 'false', label: 'Unread Only' },
-              { value: 'true', label: 'Read Only' },
+              { value: 'all', label: 'All Categories' },
+              { value: 'order', label: 'Online Orders' },
+              { value: 'booking_inquiry', label: 'Table Inquiries' },
+              { value: 'party_inquiry', label: 'Party Inquiries' },
+              { value: 'contact_inquiry', label: 'Contact Messages' },
             ] as const
-          ).map((f) => (
+          ).map((c) => (
             <button
-              key={f.value}
+              key={c.value}
               type="button"
-              onClick={() => setReadFilter(f.value)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                readFilter === f.value
-                  ? 'bg-gold/15 border-gold text-gold'
-                  : 'bg-charcoal border-charcoal-border text-beige hover:text-warmwhite'
+              onClick={() => setCategoryFilter(c.value)}
+              className={`px-3 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                categoryFilter === c.value
+                  ? 'bg-gold/15 border-gold/60 text-gold'
+                  : 'bg-charcoal/70 border-charcoal-border text-beige-muted hover:text-warmwhite'
               }`}
             >
-              {f.label}
+              {c.label}
             </button>
           ))}
         </div>
-
-        <select
-          value={recipientFilter}
-          onChange={(e) => setRecipientFilter(e.target.value as 'all' | NotificationRecipientType)}
-          className="px-3 py-2 text-xs rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none cursor-pointer"
-        >
-          <option value="all">All Audiences</option>
-          <option value="admin">Admin Alerts</option>
-          <option value="staff">Staff / Front Desk</option>
-          <option value="customer">Customer</option>
-        </select>
       </div>
 
       {/* Feed */}
@@ -442,7 +517,7 @@ export const NotificationsManagement: React.FC = () => {
             <div>
               <h2 className="font-serif text-xl font-bold text-warmwhite">Dispatch Team Notification</h2>
               <p className="text-beige text-[11px] mt-0.5">
-                Broadcast an in-app alert to staff or admin operations.
+                Broadcast an in-app alert to Owner or Manager operations.
               </p>
             </div>
 
@@ -471,6 +546,20 @@ export const NotificationsManagement: React.FC = () => {
                   onChange={(e) => setNewMessage(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none resize-none"
                 />
+              </div>
+
+              <div>
+                <label className="block text-beige mb-1 font-medium">Category *</label>
+                <select
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl bg-charcoal border border-charcoal-border text-warmwhite focus:border-gold focus:outline-none"
+                >
+                  <option value="order">Online Order</option>
+                  <option value="booking_inquiry">Table Inquiry</option>
+                  <option value="party_inquiry">Party Inquiry</option>
+                  <option value="contact_inquiry">Contact Message</option>
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
